@@ -1,0 +1,23 @@
+
+# Rahasia dan konfigurasi lokal
+.env
+.env.*
+!.env.example
+
+# Backend Node.js
+backendkasir/node_modules/
+backendkasir/.env
+backendkasir/.env.*
+
+# Flutter
+kasir/.dart_tool/
+kasir/build/
+kasir/.flutter-plugins
+kasir/.flutter-plugins-dependencies
+
+# File sistem
+.DS_Store
+
+# IDE
+.idea/
+.vscode/
