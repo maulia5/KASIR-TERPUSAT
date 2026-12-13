@@ -393,6 +393,10 @@ class ReconciliationSummary {
   final int totalDisbursed;
   final double discrepancy;
   final bool isBalanced;
+  final String gatewayMode;
+  final String holdingAccountName;
+  final int holdingBalance;
+  final int? xenditBalance;
   final List<StanSettlementItem> stans;
 
   ReconciliationSummary({
@@ -405,21 +409,37 @@ class ReconciliationSummary {
     required this.totalDisbursed,
     required this.discrepancy,
     required this.isBalanced,
+    this.gatewayMode = 'simulator',
+    this.holdingAccountName = 'Penampung Kasir Pusat',
+    this.holdingBalance = 0,
+    this.xenditBalance,
     required this.stans,
   });
 
   factory ReconciliationSummary.fromJson(Map<String, dynamic> json) {
     final rawStans = json['stans'] as List<dynamic>? ?? [];
+    final gateway = json['gateway_info'] as Map<String, dynamic>? ?? {};
+    final totalIn = ((json['total_cashier_in'] as num?)?.toDouble() ?? 0.0).round();
+    final totalDisb = ((json['total_disbursed'] as num?)?.toDouble() ?? 0.0).round();
+
     return ReconciliationSummary(
-      totalCashierIn: ((json['total_cashier_in'] as num?)?.toDouble() ?? 0.0).round(),
+      totalCashierIn: totalIn,
       totalPaidTransactions: (json['total_paid_transactions'] as num?)?.toInt() ?? 0,
       totalStanGross: ((json['total_stan_gross'] as num?)?.toDouble() ?? 0.0).round(),
       totalCommission: ((json['total_commission'] as num?)?.toDouble() ?? 0.0).round(),
       totalNetDue: ((json['total_net_due'] as num?)?.toDouble() ?? 0.0).round(),
       totalPendingSettlement: ((json['total_pending_settlement'] as num?)?.toDouble() ?? 0.0).round(),
-      totalDisbursed: ((json['total_disbursed'] as num?)?.toDouble() ?? 0.0).round(),
+      totalDisbursed: totalDisb,
       discrepancy: (json['discrepancy'] as num?)?.toDouble() ?? 0.0,
       isBalanced: json['is_balanced'] == true,
+      gatewayMode: (gateway['mode'] ?? 'simulator').toString(),
+      holdingAccountName: (gateway['holding_account_name'] ?? 'Penampung Kasir Pusat').toString(),
+      holdingBalance: ((gateway['holding_balance'] as num?)?.toDouble() ??
+              (totalIn - totalDisb).clamp(0, totalIn).toDouble())
+          .round(),
+      xenditBalance: gateway['xendit_balance'] != null
+          ? ((gateway['xendit_balance'] as num).toDouble()).round()
+          : null,
       stans: rawStans.map((s) => StanSettlementItem.fromJson(s as Map<String, dynamic>)).toList(),
     );
   }

@@ -65,12 +65,38 @@ class User {
     }
   }
 
+  static async findByUsernameOrEmail(identifier) {
+    const connection = await pool.getConnection();
+    try {
+      const [rows] = await connection.execute(
+        'SELECT id, username, email, password, role FROM users WHERE username = ? OR email = ? LIMIT 1',
+        [identifier, identifier]
+      );
+      return rows[0] || null;
+    } finally {
+      connection.release();
+    }
+  }
+
   static async updatePassword(username, newPasswordHash) {
     const connection = await pool.getConnection();
     try {
       const [result] = await connection.execute(
         'UPDATE users SET password = ? WHERE username = ?',
         [newPasswordHash, username]
+      );
+      return result;
+    } finally {
+      connection.release();
+    }
+  }
+
+  static async updatePasswordByEmail(email, newPasswordHash) {
+    const connection = await pool.getConnection();
+    try {
+      const [result] = await connection.execute(
+        'UPDATE users SET password = ? WHERE email = ?',
+        [newPasswordHash, email]
       );
       return result;
     } finally {

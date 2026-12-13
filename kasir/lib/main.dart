@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'viewmodels/dashboard_kantin_provider.dart';
 import 'viewmodels/produk_provider.dart';
 import 'viewmodels/statistika_provider.dart';
@@ -13,6 +14,7 @@ import 'theme/app_colors.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await initializeDateFormatting('id_ID', null);
   await ApiService.loadCustomBaseUrl();
   runApp(
     MultiProvider(

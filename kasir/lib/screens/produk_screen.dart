@@ -1126,20 +1126,6 @@ class _ProdukScreenBodyState extends State<ProdukScreenBody> {
       data: isDark ? ThemeData.dark() : ThemeData.light(),
       child: Scaffold(
         backgroundColor: bgColor,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          leading: IconButton(
-            icon: Icon(
-              Icons.arrow_back_ios_new_rounded,
-              color: primaryFocus,
-              size: 20,
-            ),
-            onPressed: () => Navigator.pop(context),
-          ),
-          titleSpacing: 0,
-        ),
         body: SafeArea(
           child: LayoutBuilder(
             builder: (context, constraints) {
@@ -1328,7 +1314,33 @@ class _ProdukScreenBodyState extends State<ProdukScreenBody> {
         ],
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
+          // Tombol Kembali Ke Dashboard (Sama seperti di Pesanan)
+          IconButton(
+            style: IconButton.styleFrom(
+              backgroundColor: isDark
+                  ? Colors.white.withOpacity(0.05)
+                  : Colors.white.withOpacity(0.6),
+              padding: const EdgeInsets.all(12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(
+                  color: isDark
+                      ? Colors.white.withOpacity(0.1)
+                      : const Color(0xFF80CBC4).withOpacity(0.3),
+                ),
+              ),
+            ),
+            icon: Icon(
+              Icons.arrow_back_ios_new_rounded,
+              color: isDark ? Colors.white : const Color(0xFF005F5A),
+              size: 18,
+            ),
+            tooltip: 'Kembali ke Beranda',
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+          const SizedBox(width: 20),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

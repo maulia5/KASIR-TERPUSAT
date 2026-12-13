@@ -7,6 +7,7 @@ router.get('/docs', TransaksiController.docs);
 
 router.post('/', TransaksiController.create);
 router.get('/', TransaksiController.getAll);
+router.get('/export-excel', TransaksiController.exportExcel);
 router.get('/:id', TransaksiController.getById);
 router.put('/:id/status', TransaksiController.updateStatus);
 router.put('/:id/pay', TransaksiController.pay);

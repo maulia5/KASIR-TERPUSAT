@@ -1,8 +1,7 @@
 // ignore_for_file: unused_element, unused_field
 import 'dart:async';
-import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -11,6 +10,8 @@ import '../models/kasir_models.dart';
 import '../viewmodels/kasir_dashboard_provider.dart';
 import '../services/api_service.dart';
 import '../theme/app_colors.dart';
+import '../utils/file_downloader.dart';
+import '../widgets/app_dialog.dart';
 import 'login_view.dart';
 
 class KasirDashboardScreen extends StatelessWidget {
@@ -43,7 +44,8 @@ class _KasirDashboardViewState extends State<_KasirDashboardView>
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   bool _isDarkMode = false;
   final bool _fabHovered = false;
-  String _activeTab = 'beranda'; // beranda, kantin, analitik
+  bool _isExportingExcel = false;
+  String _activeTab = 'beranda'; // beranda, disbursement, analitik
   //  Colour helpers (pakai AppColors terpusat)
   Color get _primary => AppColors.adaptive(_isDarkMode).primary;
   Color get _bg => AppColors.adaptive(_isDarkMode).background;
@@ -55,6 +57,8 @@ class _KasirDashboardViewState extends State<_KasirDashboardView>
   Color get _surfLow => AppColors.adaptive(_isDarkMode).surfaceLow;
   Color get _surfHigh => AppColors.adaptive(_isDarkMode).surfaceHigh;
   Color get _secondary => AppColors.adaptive(_isDarkMode).peach;
+  final ScrollController _stanScrollController = ScrollController();
+
   //  initState
   @override
   void initState() {
@@ -66,6 +70,12 @@ class _KasirDashboardViewState extends State<_KasirDashboardView>
       p.loadUsers();
       p.loadDisbursementData();
     });
+  }
+
+  @override
+  void dispose() {
+    _stanScrollController.dispose();
+    super.dispose();
   }
 
   //  Format rupiah
@@ -124,12 +134,10 @@ class _KasirDashboardViewState extends State<_KasirDashboardView>
                         );
                       }
                       Widget bodyContent;
-                      if (_activeTab == 'kantin') {
-                        bodyContent = _buildKantinPage(provider);
-                      } else if (_activeTab == 'disbursement') {
+                      if (_activeTab == 'disbursement') {
                         bodyContent = _buildDisbursementPage(provider, isDesktop);
                       } else if (_activeTab == 'analitik') {
-                        bodyContent = _buildAnalitikPage(provider);
+                        bodyContent = _buildAnalitikPage(provider, isDesktop);
                       } else {
                         bodyContent = SingleChildScrollView(
                           physics: const ClampingScrollPhysics(),
@@ -216,15 +224,6 @@ class _KasirDashboardViewState extends State<_KasirDashboardView>
                       },
                     ),
                     _navItem(
-                      icon: Icons.storefront_rounded,
-                      label: 'Kantin',
-                      isActive: _activeTab == 'kantin',
-                      onTap: () {
-                        setState(() => _activeTab = 'kantin');
-                        if (isDrawer) Navigator.pop(context);
-                      },
-                    ),
-                    _navItem(
                       icon: Icons.account_balance_wallet_rounded,
                       label: 'Disbursement',
                       isActive: _activeTab == 'disbursement',
@@ -297,13 +296,17 @@ class _KasirDashboardViewState extends State<_KasirDashboardView>
               children: [
                 Icon(icon, size: 20, color: fg),
                 const SizedBox(width: 12),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontFamily: 'PlusJakartaSans',
-                    fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-                    fontSize: 13,
-                    color: fg,
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'PlusJakartaSans',
+                      fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+                      fontSize: 13,
+                      color: fg,
+                    ),
                   ),
                 ),
               ],
@@ -439,142 +442,156 @@ class _KasirDashboardViewState extends State<_KasirDashboardView>
       0,
       (s, o) => s + o.total,
     );
-    final totalTrx = provider.orders.length;
     final totalKantin = provider.totalKantin;
     if (isDesktop) {
       return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            flex: 6,
-            child: _buildRevenueCard(totalRevenue, paid.length),
+            flex: 4,
+            child: _buildRevenueHeroCard(totalRevenue, paid.length, totalKantin),
           ),
-          const SizedBox(width: 20),
+          const SizedBox(width: 16),
           Expanded(
-            flex: 3,
-            child: _buildSmallCard(
-              icon: Icons.storefront_rounded,
-              iconBg: AppColors.peach.withOpacity(0.15),
-              iconFg: AppColors.peach,
-              label: 'Total Kantin Aktif',
-              value: '$totalKantin',
-              unit: 'Unit',
-            ),
+            flex: 4,
+            child: _buildStanPieCard(provider),
           ),
-          const SizedBox(width: 20),
+          const SizedBox(width: 16),
           Expanded(
-            flex: 3,
-            child: _buildSmallCard(
-              icon: Icons.swap_horiz_rounded,
-              iconBg: AppColors.pastelBlue.withOpacity(0.1),
-              iconFg: AppColors.pastelBlue,
-              label: 'Total Transaksi',
-              value: '$totalTrx',
-              unit: 'Transaksi',
-            ),
+            flex: 4,
+            child: _buildTransactionStatusPieCard(provider),
           ),
         ],
       );
     }
     return Column(
       children: [
-        _buildRevenueCard(totalRevenue, paid.length),
+        _buildRevenueHeroCard(totalRevenue, paid.length, totalKantin),
         const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: _buildSmallCard(
-                icon: Icons.storefront_rounded,
-                iconBg: AppColors.peach.withOpacity(0.15),
-                iconFg: AppColors.peach,
-                label: 'Total Kantin',
-                value: '$totalKantin',
-                unit: 'Unit',
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _buildSmallCard(
-                icon: Icons.swap_horiz_rounded,
-                iconBg: AppColors.pastelBlue.withOpacity(0.1),
-                iconFg: AppColors.pastelBlue,
-                label: 'Transaksi',
-                value: '$totalTrx',
-                unit: 'Total',
-              ),
-            ),
-          ],
-        ),
+        _buildStanPieCard(provider),
+        const SizedBox(height: 12),
+        _buildTransactionStatusPieCard(provider),
       ],
     );
   }
 
-  Widget _buildRevenueCard(int revenue, int paidCount) {
+  Widget _buildRevenueHeroCard(int revenue, int paidCount, int totalKantin) {
     return Container(
-      padding: const EdgeInsets.all(28),
+      height: 195,
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: _primary,
+        gradient: LinearGradient(
+          colors: [_primary, const Color(0xFF004D47)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: _primary.withOpacity(0.25),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
+            color: _primary.withOpacity(0.22),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
       child: Stack(
         children: [
           Positioned(
-            right: -16,
-            bottom: -16,
+            right: -12,
+            bottom: -15,
             child: Transform.rotate(
-              angle: 0.21,
+              angle: 0.2,
               child: Icon(
                 Icons.payments_rounded,
-                size: 110,
-                color: Colors.white.withOpacity(0.1),
+                size: 105,
+                color: Colors.white.withOpacity(0.08),
               ),
             ),
           ),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Total Pendapatan Keseluruhan',
-                style: TextStyle(
-                  fontFamily: 'PlusJakartaSans',
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: Colors.white.withOpacity(0.8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.16),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.account_balance_wallet_rounded, size: 12, color: Colors.white),
+                    SizedBox(width: 5),
+                    Text(
+                      'TOTAL PENDAPATAN',
+                      style: TextStyle(
+                        fontFamily: 'PlusJakartaSans',
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 8),
-              Text(
-                _rp(revenue),
-                style: const TextStyle(
-                  fontFamily: 'PlusJakartaSans',
-                  fontSize: 36,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                  letterSpacing: -1,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  const Icon(
-                    Icons.trending_up,
-                    size: 16,
-                    color: AppColors.primaryLight,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  _rp(revenue),
+                  style: const TextStyle(
+                    fontFamily: 'PlusJakartaSans',
+                    fontSize: 32,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
+                    letterSpacing: -1,
                   ),
-                  const SizedBox(width: 4),
-                  Text(
-                    '$paidCount transaksi terbayar',
-                    style: const TextStyle(
-                      fontFamily: 'PlusJakartaSans',
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.primaryLight,
+                ),
+              ),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3.5),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.check_circle_outline_rounded, size: 12, color: Color(0xFF6EE7B7)),
+                        const SizedBox(width: 4),
+                        Text(
+                          '$paidCount Terbayar',
+                          style: const TextStyle(
+                            fontFamily: 'PlusJakartaSans',
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF6EE7B7),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3.5),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      '$totalKantin Stan',
+                      style: const TextStyle(
+                        fontFamily: 'PlusJakartaSans',
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
                 ],
@@ -586,70 +603,399 @@ class _KasirDashboardViewState extends State<_KasirDashboardView>
     );
   }
 
-  Widget _buildSmallCard({
-    required IconData icon,
-    required Color iconBg,
-    required Color iconFg,
-    required String label,
-    required String value,
-    required String unit,
-  }) {
+  Widget _buildStanPieCard(KasirDashboardProvider provider) {
+    final kList = provider.kantinList;
+    List<Map<String, dynamic>> stanStats = [];
+    int totalOmzet = 0;
+
+    for (var k in kList) {
+      final int id = int.tryParse(k['id'].toString()) ?? 0;
+      final perf = provider.getKantinPerformance(id);
+      final int omzet = perf['realOmzet'] ?? 0;
+      final String name = k['name'] ?? k['nama'] ?? k['username'] ?? 'Kantin $id';
+      stanStats.add({
+        'id': id,
+        'name': name,
+        'omzet': omzet,
+      });
+      totalOmzet += omzet;
+    }
+
+    stanStats.sort((a, b) => (b['omzet'] as int).compareTo(a['omzet'] as int));
+
+    final sliceColors = [
+      _primary, // Deep Teal (Tema Kasir)
+      const Color(0xFFC26D40), // Terracotta / Tanah Liat Hangat
+      const Color(0xFF3E6B89), // Slate Blue / Biru Baja Kalem
+      const Color(0xFF7E5B7C), // Dusty Plum / Ungu Redup
+      const Color(0xFF5B7F56), // Olive Sage / Hijau Zaitun
+      const Color(0xFFBA8A35), // Warm Ochre / Kuning Mustard Teduh
+    ];
+
+    List<double> chartValues = [];
+    List<Color> chartColors = [];
+
+    for (int i = 0; i < stanStats.length; i++) {
+      final int omz = stanStats[i]['omzet'] as int;
+      chartValues.add(omz.toDouble());
+      chartColors.add(sliceColors[i % sliceColors.length]);
+    }
+
+    final topStan = stanStats.isNotEmpty && (stanStats.first['omzet'] as int) > 0 ? stanStats.first : null;
+    final topPercent = (totalOmzet > 0 && topStan != null)
+        ? ((topStan['omzet'] as int) / totalOmzet * 100).toStringAsFixed(0)
+        : '0';
+
     return Container(
-      padding: const EdgeInsets.all(20),
+      height: 195,
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: _card,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _outlineVar.withOpacity(0.5)),
+        border: Border.all(color: _outlineVar.withOpacity(0.55)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
+            color: Colors.black.withOpacity(0.02),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
           ),
         ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: iconBg,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, size: 24, color: iconFg),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            label,
-            style: TextStyle(
-              fontFamily: 'PlusJakartaSans',
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: _onSurfVar,
-            ),
-          ),
-          const SizedBox(height: 4),
-          RichText(
-            text: TextSpan(
-              children: [
-                TextSpan(
-                  text: value,
+          Row(
+            children: [
+              Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(
+                  color: _primary.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(Icons.pie_chart_rounded, size: 15, color: _primary),
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  'Porsi Omzet Stan',
                   style: TextStyle(
                     fontFamily: 'PlusJakartaSans',
-                    fontSize: 26,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
                     color: _onSurf,
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                TextSpan(
-                  text: '  $unit',
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                decoration: BoxDecoration(
+                  color: _primary.withOpacity(0.08),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  '${kList.length} Stan',
+                  style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: _primary),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 95,
+                  height: 95,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      CustomPaint(
+                        size: const Size(95, 95),
+                        painter: DonutChartPainter(
+                          values: chartValues,
+                          colors: chartColors,
+                          strokeWidth: 12,
+                        ),
+                      ),
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            topStan != null ? 'Top Stan' : 'Omzet',
+                            style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: _onSurfVar),
+                          ),
+                          Text(
+                            totalOmzet > 0 ? '$topPercent%' : '0%',
+                            style: TextStyle(
+                              fontFamily: 'PlusJakartaSans',
+                              fontSize: 13,
+                              fontWeight: FontWeight.w900,
+                              color: _onSurf,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: totalOmzet <= 0
+                        ? [
+                            Text(
+                              'Belum ada transaksi terbayar.',
+                              style: TextStyle(fontSize: 11, color: _onSurfVar),
+                            )
+                          ]
+                        : stanStats.take(3).map((st) {
+                            final int idx = stanStats.indexOf(st);
+                            final int omz = st['omzet'] as int;
+                            final double pct = totalOmzet > 0 ? (omz / totalOmzet * 100) : 0.0;
+                            final color = sliceColors[idx % sliceColors.length];
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2.5),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 7,
+                                    height: 7,
+                                    decoration: BoxDecoration(
+                                      color: color,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      st['name'] as String,
+                                      style: TextStyle(
+                                        fontFamily: 'PlusJakartaSans',
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: _onSurf,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${pct.toStringAsFixed(1)}%',
+                                    style: TextStyle(
+                                      fontFamily: 'PlusJakartaSans',
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: color,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }).toList(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTransactionStatusPieCard(KasirDashboardProvider provider) {
+    final orders = provider.orders;
+    int paidCount = 0;
+    int pendingCount = 0;
+    int failedCount = 0;
+
+    for (var o in orders) {
+      if (o.status == OrderStatus.paid) {
+        paidCount++;
+      } else if (o.status == OrderStatus.failed) {
+        failedCount++;
+      } else {
+        pendingCount++;
+      }
+    }
+
+    final int total = orders.length;
+    final List<double> chartValues = [
+      paidCount.toDouble(),
+      pendingCount.toDouble(),
+      if (failedCount > 0) failedCount.toDouble(),
+    ];
+    final List<Color> chartColors = [
+      const Color(0xFF0D9488), // Berhasil / Lunas (Dark Jade Teal)
+      const Color(0xFFD97706), // Pending (Warm Amber)
+      if (failedCount > 0) const Color(0xFFBE123C), // Gagal (Muted Carmine)
+    ];
+
+    final statusBreakdown = [
+      {'label': 'Berhasil', 'count': paidCount, 'color': const Color(0xFF0D9488)},
+      {'label': 'Pending', 'count': pendingCount, 'color': const Color(0xFFD97706)},
+      if (failedCount > 0)
+        {'label': 'Gagal', 'count': failedCount, 'color': const Color(0xFFBE123C)},
+    ];
+
+    return Container(
+      height: 195,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: _card,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _outlineVar.withOpacity(0.55)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.02),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(
+                  color: _primary.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(Icons.receipt_long_rounded, size: 15, color: _primary),
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  'Status Transaksi',
                   style: TextStyle(
                     fontFamily: 'PlusJakartaSans',
-                    fontSize: 13,
-                    fontWeight: FontWeight.w400,
-                    color: _onSurfVar,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: _onSurf,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                decoration: BoxDecoration(
+                  color: _primary.withOpacity(0.08),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  '$total Transaksi',
+                  style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: _primary),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 95,
+                  height: 95,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      CustomPaint(
+                        size: const Size(95, 95),
+                        painter: DonutChartPainter(
+                          values: chartValues,
+                          colors: chartColors,
+                          strokeWidth: 12,
+                        ),
+                      ),
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Total',
+                            style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: _onSurfVar),
+                          ),
+                          Text(
+                            '$total',
+                            style: TextStyle(
+                              fontFamily: 'PlusJakartaSans',
+                              fontSize: 13,
+                              fontWeight: FontWeight.w900,
+                              color: _onSurf,
+                            ),
+                          ),
+                          Text(
+                            'Transaksi',
+                            style: TextStyle(fontSize: 8, color: _onSurfVar),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: total <= 0
+                        ? [
+                            Text(
+                              'Belum ada transaksi.',
+                              style: TextStyle(fontSize: 11, color: _onSurfVar),
+                            )
+                          ]
+                        : statusBreakdown.map((item) {
+                            final Color col = item['color'] as Color;
+                            final int c = item['count'] as int;
+                            final double pct = total > 0 ? (c / total * 100) : 0.0;
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2.5),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 7,
+                                    height: 7,
+                                    decoration: BoxDecoration(
+                                      color: col,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      item['label'] as String,
+                                      style: TextStyle(
+                                        fontFamily: 'PlusJakartaSans',
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: _onSurf,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    '$c (${pct.toStringAsFixed(0)}%)',
+                                    style: TextStyle(
+                                      fontFamily: 'PlusJakartaSans',
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: col,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }).toList(),
                   ),
                 ),
               ],
@@ -702,10 +1048,11 @@ class _KasirDashboardViewState extends State<_KasirDashboardView>
                   ),
                 ),
                 _headerBtn(
-                  icon: Icons.download_rounded,
-                  label: 'Export CSV',
+                  icon: Icons.table_view_rounded,
+                  label: _isExportingExcel ? 'Mengekspor...' : 'Export Excel',
                   isPrimary: true,
-                  onTap: () => _exportToCSV(provider),
+                  isLoading: _isExportingExcel,
+                  onTap: _isExportingExcel ? () {} : () => _exportToExcel(provider),
                 ),
               ],
             ),
@@ -1049,13 +1396,6 @@ class _KasirDashboardViewState extends State<_KasirDashboardView>
           InkWell(
             onTap: () {
               provider.setItemLimit(-1); // Tampilkan semua pesanan
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: const Text('Menampilkan semua riwayat pesanan!'),
-                  backgroundColor: _primary,
-                  duration: const Duration(seconds: 1),
-                ),
-              );
             },
             child: Container(
               padding: const EdgeInsets.symmetric(vertical: 14),
@@ -1257,6 +1597,7 @@ class _KasirDashboardViewState extends State<_KasirDashboardView>
     required IconData icon,
     required String label,
     bool isPrimary = false,
+    bool isLoading = false,
     required VoidCallback onTap,
   }) {
     return Material(
@@ -1276,12 +1617,22 @@ class _KasirDashboardViewState extends State<_KasirDashboardView>
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                icon,
-                size: 16,
-                color: isPrimary ? Colors.white : _onSurfVar,
-              ),
-              const SizedBox(width: 4),
+              if (isLoading)
+                const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                  ),
+                )
+              else
+                Icon(
+                  icon,
+                  size: 16,
+                  color: isPrimary ? Colors.white : _onSurfVar,
+                ),
+              const SizedBox(width: 6),
               Text(
                 label,
                 style: TextStyle(
@@ -1554,101 +1905,37 @@ class _KasirDashboardViewState extends State<_KasirDashboardView>
     required IconData icon,
     Widget? customContent,
   }) {
-    showDialog(
+    AppDialog.showSuccess(
       context: context,
-      builder: (context) {
-        return Dialog(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 320),
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: _card,
-              borderRadius: BorderRadius.circular(24),
-              boxShadow: [
-                BoxShadow(
-                  color: _primary.withOpacity(0.12),
-                  blurRadius: 30,
-                  offset: const Offset(0, 10),
-                ),
-              ],
-              border: Border.all(color: _primary.withOpacity(0.1), width: 1.5),
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Glowing Icon ring
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: _primary.withOpacity(0.08),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      icon,
-                      color: _primary,
-                      size: 32,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontFamily: 'PlusJakartaSans',
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
-                      color: _onSurf,
-                      letterSpacing: -0.5,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    message,
-                    style: TextStyle(
-                      fontFamily: 'PlusJakartaSans',
-                      fontSize: 12.5,
-                      height: 1.4,
-                      color: _onSurfVar,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  if (customContent != null) ...[
-                    const SizedBox(height: 12),
-                    customContent,
-                  ],
-                  const SizedBox(height: 20),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _primary,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                      ),
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text(
-                        'Selesai',
-                        style: TextStyle(
-                          fontFamily: 'PlusJakartaSans',
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
+      title: title,
+      message: message,
+      icon: icon,
+      primaryColor: _primary,
+      customContent: customContent,
+    );
+  }
+
+  void _showErrorDialog({
+    required BuildContext context,
+    required String title,
+    required String message,
+  }) {
+    AppDialog.showError(
+      context: context,
+      title: title,
+      message: message,
+    );
+  }
+
+  void _showWarningDialog({
+    required BuildContext context,
+    required String title,
+    required String message,
+  }) {
+    AppDialog.showWarning(
+      context: context,
+      title: title,
+      message: message,
     );
   }
 
@@ -2503,11 +2790,10 @@ class _KasirDashboardViewState extends State<_KasirDashboardView>
         );
       } catch (e) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Gagal menghapus token: $e'),
-            backgroundColor: Colors.red,
-          ),
+        _showErrorDialog(
+          context: context,
+          title: 'Gagal Menghapus Token',
+          message: 'Terjadi kesalahan saat menghapus token: $e',
         );
       }
     }
@@ -2687,134 +2973,60 @@ class _KasirDashboardViewState extends State<_KasirDashboardView>
     }
   }
 
-  Future<void> _exportToCSV(KasirDashboardProvider provider) async {
+  Future<void> _exportToExcel(KasirDashboardProvider provider) async {
+    if (_isExportingExcel) return;
+
+    final orders = provider.orders;
+    if (orders.isEmpty) {
+      if (!mounted) return;
+      _showWarningDialog(
+        context: context,
+        title: 'Data Belum Tersedia',
+        message:
+            'Belum ada data transaksi pada daftar pesanan untuk diekspor ke Excel. Silakan tunggu hingga transaksi tercatat.',
+      );
+      return;
+    }
+
+    setState(() => _isExportingExcel = true);
+
     try {
-      final orders = provider.orders;
-      if (orders.isEmpty) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text('Tidak ada data untuk diexport.'),
-            backgroundColor: _primary,
-          ),
-        );
-        return;
-      }
-
-      // Generate CSV content
-      final csv = _generateCSVContent(orders);
-
       final now = DateTime.now();
-      final filename =
-          'transaksi_${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}.csv';
+      final datePart =
+          '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}';
+      final fileName = 'Laporan_Transaksi_KantinHub_$datePart.xlsx';
 
-      await Clipboard.setData(ClipboardData(text: csv));
+      // 1. Ambil berkas binary Excel (.xlsx) langsung dari server
+      final bytes = await ApiService.downloadTransaksiExcelBytes();
 
-      String saveStatusMessage =
-          'Laporan transaksi ($filename) berhasil disalin ke clipboard.';
-      bool isSavedFile = false;
-
-      if (!kIsWeb) {
-        try {
-          final downloadsDir =
-              Directory('/Users/mauliahafifatunsolihah/Downloads');
-          if (await downloadsDir.exists()) {
-            final file = File('${downloadsDir.path}/$filename');
-            await file.writeAsString(csv);
-            saveStatusMessage =
-                'Berkas CSV ($filename) berhasil dibuat & disimpan langsung di folder Downloads Anda!\n\nAnda dapat membuka berkas ini langsung menggunakan Microsoft Excel, Google Sheets, atau Numbers.';
-            isSavedFile = true;
-          }
-        } catch (e) {
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                  'Gagal menyimpan berkas CSV di folder Downloads: $e\n\nLaporan transaksi berhasil disalin ke clipboard.'),
-              backgroundColor: AppColors.error,
-            ),
-          );
-        }
-      }
+      // 2. Download berkas secara native di Web browser / simpan di direktori Downloads
+      await FileDownloader.downloadFile(
+        bytes: bytes,
+        fileName: fileName,
+        mimeType:
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
 
       if (!mounted) return;
       _showSuccessDialog(
         context: context,
-        title: isSavedFile ? 'Berhasil Ekspor ke Excel' : 'Ekspor CSV Berhasil',
-        message: saveStatusMessage,
-        icon: isSavedFile
-            ? Icons.grid_on_rounded
-            : Icons.insert_drive_file_rounded,
-        customContent: Container(
-          width: double.infinity,
-          height: 120,
-          margin: const EdgeInsets.only(top: 10),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: _primary.withOpacity(0.04),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: _primary.withOpacity(0.1)),
-          ),
-          child: SingleChildScrollView(
-            child: Text(
-              csv,
-              style: TextStyle(
-                fontFamily: 'Courier',
-                fontSize: 10,
-                color: _onSurfVar,
-              ),
-            ),
-          ),
-        ),
+        title: 'Berhasil Dibuat ke Excel',
+        message:
+            'Berkas spreadsheet Excel ($fileName) telah berhasil dibuat dan otomatis diunduh ke komputer Anda!\n\nSpreadsheet ini berisi:\n• Sheet 1: Laporan Transaksi Lengkap Seluruh Stan\n• Sheet 2: Rekapitulasi Global & Performa Stan\n• Sheet 3+: Lembar Rekapan Khusus Terpisah per Masing-Masing Kantin\n\nDapat langsung dibuka dengan Microsoft Excel, Google Sheets, atau Numbers.',
+        icon: Icons.table_chart_rounded,
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Gagal export CSV: $e'),
-          backgroundColor: AppColors.error,
-        ),
+      _showErrorDialog(
+        context: context,
+        title: 'Ekspor Excel Gagal',
+        message: 'Terjadi kesalahan saat mengekspor ke berkas Excel: $e',
       );
+    } finally {
+      if (mounted) {
+        setState(() => _isExportingExcel = false);
+      }
     }
-  }
-
-  String _generateCSVContent(List<OrderItem> orders) {
-    final buffer = StringBuffer();
-
-    // Header
-    buffer.writeln(
-      'ID Transaksi,Pelanggan,Produk,Jumlah,Harga Satuan (Rp),Total (Rp),Status,Tanggal,Catatan',
-    );
-
-    // Data rows
-    for (final order in orders) {
-      final cells = [
-        _escapeCSV(order.token),
-        _escapeCSV(order.customerName),
-        _escapeCSV(order.productName),
-        order.quantity.toString(),
-        order.unitPrice.toString(),
-        order.total.toString(),
-        _escapeCSV(order.status == OrderStatus.paid
-            ? 'SUCCESS'
-            : order.status.name.toUpperCase()),
-        order.createdAt.toString().split('.').first,
-        _escapeCSV(order.notes),
-      ];
-      buffer.writeln(cells.join(','));
-    }
-
-    return buffer.toString();
-  }
-
-  String _escapeCSV(String value) {
-    if (value.contains(',') ||
-        value.contains('"') ||
-        value.contains('\n') ||
-        value.contains('\r')) {
-      return '"${value.replaceAll('"', '""')}"';
-    }
-    return value;
   }
 }
 
@@ -2920,6 +3132,7 @@ class _PayDialogState extends State<_PayDialog> {
   bool _loadingQr = false;
   String? _qrImageUrl;
   String? _paymentReference;
+  String _gatewayMode = 'simulator';
   int _qrisCountdown = 900; // 15 menit
   Timer? _countdownTimer;
   Timer? _pollingTimer;
@@ -2982,6 +3195,7 @@ class _PayDialogState extends State<_PayDialog> {
       setState(() {
         _qrImageUrl = res['qr_image_url']?.toString();
         _paymentReference = res['payment_reference']?.toString();
+        _gatewayMode = res['gateway_mode']?.toString() ?? 'simulator';
         _loadingQr = false;
         _qrisCountdown = 900;
       });
@@ -3773,7 +3987,11 @@ class _PayDialogState extends State<_PayDialog> {
               ),
               const SizedBox(height: 2),
               Text(
-                'NMID: ID102430099901 | Auto-Detect Scan',
+                _gatewayMode == 'xendit_sandbox'
+                    ? 'Xendit Sandbox API • Ref: ${_paymentReference ?? "-"}'
+                    : _gatewayMode == 'xendit_live'
+                        ? 'Xendit Live QRIS • Ref: ${_paymentReference ?? "-"}'
+                        : 'Mode Simulator Lokal | Auto-Detect Scan',
                 style: TextStyle(
                   fontSize: 9,
                   color: onSurfVar.withOpacity(0.8),
@@ -3833,9 +4051,11 @@ class _PayDialogState extends State<_PayDialog> {
                         child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                       )
                     : const Icon(Icons.check_circle_outline_rounded, size: 16),
-                label: const Text(
-                  'Konfirmasi Pembayaran Diterima',
-                  style: TextStyle(
+                label: Text(
+                  _gatewayMode == 'xendit_sandbox'
+                      ? 'Simulasi Bayar (Xendit Sandbox)'
+                      : 'Konfirmasi Pembayaran Diterima',
+                  style: const TextStyle(
                     fontFamily: 'PlusJakartaSans',
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
@@ -3879,288 +4099,10 @@ class _PayDialogState extends State<_PayDialog> {
   }
 }
 
-// WIDGET HALAMAN KANTIN & ANALITIK KUSTOM (DASHBOARD KASIR)
+// WIDGET HALAMAN ANALITIK KUSTOM (DASHBOARD KASIR)
 extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
-  /// Halaman Daftar Kantin
-  Widget _buildKantinPage(KasirDashboardProvider provider) {
-    final list = provider.kantinList;
-    if (list.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.storefront_rounded,
-                size: 56, color: _onSurfVar.withOpacity(0.2)),
-            const SizedBox(height: 16),
-            Text(
-              'Belum ada kantin yang terdaftar.',
-              style: TextStyle(
-                  fontFamily: 'PlusJakartaSans',
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: _onSurfVar),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return SingleChildScrollView(
-      physics: const ClampingScrollPhysics(),
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Hero Banner Kantin
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    _primary,
-                    _primary.withOpacity(0.85),
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(24),
-                boxShadow: [
-                  BoxShadow(
-                    color: _primary.withOpacity(0.15),
-                    blurRadius: 15,
-                    offset: const Offset(0, 8),
-                  )
-                ]),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.18),
-                          borderRadius: BorderRadius.circular(30),
-                        ),
-                        child: const Text(
-                          'MITRA UTAMA',
-                          style: TextStyle(
-                            fontFamily: 'PlusJakartaSans',
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 1.0,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'Food Court Food Byte',
-                        style: TextStyle(
-                          fontFamily: 'PlusJakartaSans',
-                          color: Colors.white,
-                          fontSize: 22,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: -0.5,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Manajemen terpusat untuk ${list.length} stan kuliner aktif pilihan Anda.',
-                        style: TextStyle(
-                          fontFamily: 'PlusJakartaSans',
-                          color: Colors.white.withOpacity(0.85),
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 16),
-                const Icon(
-                  Icons.storefront_rounded,
-                  color: Colors.white24,
-                  size: 80,
-                )
-              ],
-            ),
-          ),
-          const SizedBox(height: 32),
-
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Daftar Stan Kuliner',
-                style: TextStyle(
-                  fontFamily: 'PlusJakartaSans',
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
-                  color: _onSurf,
-                  letterSpacing: -0.4,
-                ),
-              ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: _primary.withOpacity(0.08),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  '${list.length} Stan',
-                  style: TextStyle(
-                    fontFamily: 'PlusJakartaSans',
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: _primary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 360,
-              crossAxisSpacing: 18,
-              mainAxisSpacing: 18,
-              childAspectRatio: 1.45,
-            ),
-            itemCount: list.length,
-            itemBuilder: (context, index) {
-              final kantin = list[index];
-              final name = kantin['name'] ??
-                  kantin['nama'] ??
-                  kantin['username'] ??
-                  'Kantin';
-              final phone =
-                  kantin['phone'] ?? kantin['no_hp'] ?? 'Tidak ada kontak';
-              final isActive = (kantin['status'] == null ||
-                  kantin['status'] == 1 ||
-                  kantin['status'] == 'active');
-
-              return Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: _card,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(
-                      color: _outlineVar.withOpacity(0.3), width: 1.5),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.02),
-                      blurRadius: 12,
-                      offset: const Offset(0, 6),
-                    )
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        CircleAvatar(
-                          radius: 20,
-                          backgroundColor: _primary.withOpacity(0.08),
-                          child: Icon(
-                            Icons.storefront_rounded,
-                            color: _primary,
-                            size: 20,
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 5),
-                          decoration: BoxDecoration(
-                            color: isActive
-                                ? const Color(0xFFE8F5E9)
-                                : const Color(0xFFFFEBEE),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 6,
-                                height: 6,
-                                decoration: BoxDecoration(
-                                  color: isActive
-                                      ? const Color(0xFF2E7D32)
-                                      : const Color(0xFFC62828),
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                isActive ? 'Aktif' : 'Non-aktif',
-                                style: TextStyle(
-                                  fontFamily: 'PlusJakartaSans',
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  color: isActive
-                                      ? const Color(0xFF2E7D32)
-                                      : const Color(0xFFC62828),
-                                ),
-                              ),
-                            ],
-                          ),
-                        )
-                      ],
-                    ),
-                    const Spacer(),
-                    Text(
-                      name,
-                      style: TextStyle(
-                        fontFamily: 'PlusJakartaSans',
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
-                        color: _onSurf,
-                        letterSpacing: -0.3,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        Icon(Icons.phone_outlined,
-                            size: 13, color: _onSurfVar.withOpacity(0.6)),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            phone,
-                            style: TextStyle(
-                              fontFamily: 'PlusJakartaSans',
-                              fontSize: 12,
-                              color: _onSurfVar.withOpacity(0.8),
-                              fontWeight: FontWeight.w500,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
   /// Halaman Analitik Statistik Masing-masing Kantin
-  Widget _buildAnalitikPage(KasirDashboardProvider provider) {
+  Widget _buildAnalitikPage(KasirDashboardProvider provider, bool isDesktop) {
     final list = provider.kantinList;
     if (list.isEmpty) {
       return Center(
@@ -4186,147 +4128,224 @@ extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
     // Hitung ringkasan total pendapatan kumulatif dari seluruh kantin
     final int grandTotalOmzet = provider.grandTotalOmzet;
     final int grandTotalTx = provider.orders.length;
+    final int aov = grandTotalTx > 0 ? (grandTotalOmzet / grandTotalTx).round() : 0;
 
     return SingleChildScrollView(
       physics: const ClampingScrollPhysics(),
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.all(isDesktop ? 32 : 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Global Cumulative Performance Card
+          // Global Cumulative Performance Card (Modern FinTech Glassmorphism)
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    _primary,
-                    _primary.withOpacity(0.85),
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(28),
-                boxShadow: [
-                  BoxShadow(
-                    color: _primary.withOpacity(0.2),
-                    blurRadius: 20,
-                    offset: const Offset(0, 10),
-                  )
-                ]),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'TOTAL OMZET FOOD COURT',
-                      style: TextStyle(
-                        fontFamily: 'PlusJakartaSans',
-                        color: Colors.white70,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1.2,
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.15),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(Icons.insights_rounded,
-                              color: Colors.white, size: 12),
-                          SizedBox(width: 4),
-                          Text(
-                            'LIVE DATA',
-                            style: TextStyle(
-                              fontFamily: 'PlusJakartaSans',
-                              color: Colors.white,
-                              fontSize: 9,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  _rp(grandTotalOmzet),
-                  style: const TextStyle(
-                    fontFamily: 'PlusJakartaSans',
-                    color: Colors.white,
-                    fontSize: 28,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -1.0,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                const Divider(color: Colors.white24, height: 1),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Row(
-                        children: [
-                          const Icon(Icons.shopping_bag_outlined,
-                              color: Colors.white70, size: 16),
-                          const SizedBox(width: 8),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Total Transaksi',
-                                style: TextStyle(
-                                    color: Colors.white60, fontSize: 10),
-                              ),
-                              Text(
-                                '$grandTotalTx Sukses',
-                                style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold),
-                              )
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    Expanded(
-                      child: Row(
-                        children: [
-                          const Icon(Icons.store_mall_directory_outlined,
-                              color: Colors.white70, size: 16),
-                          const SizedBox(width: 8),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Mitra Terdaftar',
-                                style: TextStyle(
-                                    color: Colors.white60, fontSize: 10),
-                              ),
-                              Text(
-                                '${list.length} Stan Aktif',
-                                style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold),
-                              )
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+              gradient: LinearGradient(
+                colors: [
+                  _primary,
+                  const Color(0xFF004D47),
+                ],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: [
+                BoxShadow(
+                  color: _primary.withOpacity(0.22),
+                  blurRadius: 20,
+                  offset: const Offset(0, 10),
                 ),
               ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(24),
+              child: Stack(
+                children: [
+                  Positioned(
+                    right: -25,
+                    bottom: -30,
+                    child: Icon(
+                      Icons.analytics_rounded,
+                      size: 180,
+                      color: Colors.white.withOpacity(0.06),
+                    ),
+                  ),
+                  Positioned(
+                    left: -35,
+                    top: -35,
+                    child: Container(
+                      width: 120,
+                      height: 120,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white.withOpacity(0.04),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.all(isDesktop ? 28 : 20),
+                    child: isDesktop
+                        ? Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Expanded(
+                                flex: 5,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withOpacity(0.15),
+                                        borderRadius: BorderRadius.circular(20),
+                                      ),
+                                      child: const Text(
+                                        'TOTAL OMZET FOOD COURT',
+                                        style: TextStyle(
+                                          fontFamily: 'PlusJakartaSans',
+                                          color: Colors.white,
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: 0.8,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 14),
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                        _rp(grandTotalOmzet),
+                                        style: const TextStyle(
+                                          fontFamily: 'PlusJakartaSans',
+                                          color: Colors.white,
+                                          fontSize: 34,
+                                          fontWeight: FontWeight.w900,
+                                          letterSpacing: -1.0,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      'Akumulasi pendapatan kotor dari seluruh stan kuliner aktif.',
+                                      style: TextStyle(
+                                        fontFamily: 'PlusJakartaSans',
+                                        fontSize: 12.5,
+                                        color: Colors.white.withOpacity(0.82),
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 24),
+                              Expanded(
+                                flex: 6,
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: _buildAnalitikKpiCapsule(
+                                        icon: Icons.receipt_long_rounded,
+                                        title: 'Transaksi',
+                                        value: '$grandTotalTx Sukses',
+                                        subtitle: 'Pesanan Lunas',
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: _buildAnalitikKpiCapsule(
+                                        icon: Icons.storefront_rounded,
+                                        title: 'Mitra Stan',
+                                        value: '${list.length} Aktif',
+                                        subtitle: 'Stan Terdaftar',
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: _buildAnalitikKpiCapsule(
+                                        icon: Icons.pie_chart_outline_rounded,
+                                        title: 'Rata-rata Order',
+                                        value: _rp(aov),
+                                        subtitle: 'Per Transaksi',
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withOpacity(0.15),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: const Text(
+                                  'TOTAL OMZET FOOD COURT',
+                                  style: TextStyle(
+                                    fontFamily: 'PlusJakartaSans',
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.8,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  _rp(grandTotalOmzet),
+                                  style: const TextStyle(
+                                    fontFamily: 'PlusJakartaSans',
+                                    color: Colors.white,
+                                    fontSize: 30,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: -1.0,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Akumulasi pendapatan kotor dari seluruh stan kuliner aktif.',
+                                style: TextStyle(
+                                  fontFamily: 'PlusJakartaSans',
+                                  fontSize: 12,
+                                  color: Colors.white.withOpacity(0.82),
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              const SizedBox(height: 20),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: _buildAnalitikKpiCapsule(
+                                      icon: Icons.receipt_long_rounded,
+                                      title: 'Transaksi',
+                                      value: '$grandTotalTx Sukses',
+                                      subtitle: 'Pesanan Lunas',
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: _buildAnalitikKpiCapsule(
+                                      icon: Icons.storefront_rounded,
+                                      title: 'Mitra Stan',
+                                      value: '${list.length} Aktif',
+                                      subtitle: 'Stan Terdaftar',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 36),
@@ -4615,6 +4634,88 @@ extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
     );
   }
 
+  Widget _buildAnalitikKpiCapsule({
+    required IconData icon,
+    required String title,
+    required String value,
+    required String subtitle,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white.withOpacity(0.2), width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.18),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(icon, color: Colors.white, size: 16),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontFamily: 'PlusJakartaSans',
+                    color: Colors.white.withOpacity(0.82),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: const TextStyle(
+                fontFamily: 'PlusJakartaSans',
+                color: Colors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.w900,
+                letterSpacing: -0.3,
+              ),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            subtitle,
+            style: TextStyle(
+              fontFamily: 'PlusJakartaSans',
+              color: Colors.white.withOpacity(0.65),
+              fontSize: 10,
+              fontWeight: FontWeight.w500,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
+  }
+
   // =================================================================
   // HALAMAN DISBURSEMENT & AUTO-SETTLEMENT KASIR PUSAT
   // =================================================================
@@ -4636,7 +4737,11 @@ extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
         children: [
           _buildDisbursementHeroBanner(provider, isDesktop),
           const SizedBox(height: 24),
-          if (rec != null) _buildReconciliationKpiMatrix(rec, isDesktop),
+          if (rec != null) ...[
+            _buildReconciliationKpiMatrix(rec, isDesktop),
+            const SizedBox(height: 16),
+            _buildHoldingAccountCard(rec, isDesktop),
+          ],
           const SizedBox(height: 32),
           _buildStanSettlementSection(provider, isDesktop),
           const SizedBox(height: 32),
@@ -4648,196 +4753,307 @@ extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
   }
 
   Widget _buildDisbursementHeroBanner(KasirDashboardProvider provider, bool isDesktop) {
-    final hasUnsettled = provider.stanSettlements.any((s) => s.canDisburse);
+    final rec = provider.reconciliation;
+    final int pendingSettlement = rec?.totalPendingSettlement ?? 0;
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [_primary, _primary.withOpacity(0.85)],
+          colors: [_primary, const Color(0xFF004D40)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(24),
         boxShadow: [
           BoxShadow(
-            color: _primary.withOpacity(0.18),
-            blurRadius: 16,
+            color: _primary.withOpacity(0.22),
+            blurRadius: 20,
             offset: const Offset(0, 8),
           ),
         ],
       ),
-      child: isDesktop
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.18),
-                          borderRadius: BorderRadius.circular(30),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(24),
+        child: Stack(
+          children: [
+            // Ambient glowing circle
+            Positioned(
+              top: -35,
+              left: -35,
+              child: Container(
+                width: 140,
+                height: 140,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withOpacity(0.06),
+                ),
+              ),
+            ),
+            // Watermark icon
+            Positioned(
+              right: -10,
+              bottom: -20,
+              child: Icon(
+                Icons.account_balance_rounded,
+                size: 155,
+                color: Colors.white.withOpacity(0.06),
+              ),
+            ),
+            Padding(
+              padding: EdgeInsets.all(isDesktop ? 26 : 20),
+              child: isDesktop
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        // Left Info
+                        Expanded(
+                          flex: 7,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withOpacity(0.14),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(color: Colors.white.withOpacity(0.18)),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.verified_user_rounded, color: Color(0xFF6EE7B7), size: 13),
+                                    SizedBox(width: 6),
+                                    Text(
+                                      'SISTEM DISBURSEMENT TERPUSAT',
+                                      style: TextStyle(
+                                        fontFamily: 'PlusJakartaSans',
+                                        color: Colors.white,
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.8,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                'Disbursement & Pembagian Omzet',
+                                style: const TextStyle(
+                                  fontFamily: 'PlusJakartaSans',
+                                  fontSize: 23,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.white,
+                                  letterSpacing: -0.6,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Pencairan dana otomatis dari kasir pusat ke rekening masing-masing stan dengan pemisahan bagi hasil presisi tanpa risiko selisih dana.',
+                                style: TextStyle(
+                                  fontFamily: 'PlusJakartaSans',
+                                  fontSize: 12.5,
+                                  color: Colors.white.withOpacity(0.86),
+                                  fontWeight: FontWeight.w500,
+                                  height: 1.4,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
+                        const SizedBox(width: 28),
+                        // Right KPI Capsules (Mitra Stan & Siap Cair)
+                        Expanded(
+                          flex: 5,
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: _buildDisbursementKpiCapsule(
+                                  icon: Icons.storefront_rounded,
+                                  title: 'Mitra Stan',
+                                  value: '${provider.kantinList.length} Stan',
+                                  subtitle: 'Rekening Terhubung',
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: _buildDisbursementKpiCapsule(
+                                  icon: Icons.account_balance_wallet_rounded,
+                                  title: 'Siap Cair',
+                                  value: _rp(pendingSettlement),
+                                  subtitle: 'Saldo Menunggu',
+                                  iconColor: const Color(0xFFFDE68A),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.14),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: Colors.white.withOpacity(0.18)),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.verified_user_rounded, color: Color(0xFF6EE7B7), size: 13),
+                              SizedBox(width: 6),
+                              Text(
+                                'SISTEM DISBURSEMENT TERPUSAT',
+                                style: TextStyle(
+                                  fontFamily: 'PlusJakartaSans',
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.8,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Disbursement & Pembagian Omzet',
+                          style: TextStyle(
+                            fontFamily: 'PlusJakartaSans',
+                            fontSize: 20,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white,
+                            letterSpacing: -0.5,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Pencairan dana otomatis dari kasir pusat ke rekening masing-masing stan dengan pemisahan bagi hasil presisi tanpa risiko selisih dana.',
+                          style: TextStyle(
+                            fontFamily: 'PlusJakartaSans',
+                            fontSize: 12,
+                            color: Colors.white.withOpacity(0.86),
+                            fontWeight: FontWeight.w500,
+                            height: 1.4,
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        Row(
                           children: [
-                            Icon(Icons.auto_graph_rounded, color: Colors.white, size: 14),
-                            SizedBox(width: 6),
-                            Text(
-                              'AUTO-SETTLEMENT & ZERO DISCREPANCY',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w900,
-                                color: Colors.white,
-                                letterSpacing: 0.8,
+                            Expanded(
+                              child: _buildDisbursementKpiCapsule(
+                                icon: Icons.storefront_rounded,
+                                title: 'Mitra Stan',
+                                value: '${provider.kantinList.length} Stan',
+                                subtitle: 'Rekening Terhubung',
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _buildDisbursementKpiCapsule(
+                                icon: Icons.account_balance_wallet_rounded,
+                                title: 'Siap Cair',
+                                value: _rp(pendingSettlement),
+                                subtitle: 'Saldo Menunggu',
+                                iconColor: const Color(0xFFFDE68A),
                               ),
                             ),
                           ],
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'Disbursement & Pembagian Omzet',
-                        style: TextStyle(
-                          fontFamily: 'PlusJakartaSans',
-                          fontSize: 24,
-                          fontWeight: FontWeight.w900,
-                          color: Colors.white,
-                          letterSpacing: -0.6,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Pencairan dana otomatis dari kasir pusat ke rekening masing-masing stan dengan pemisahan bagi hasil presisi tanpa risiko selisih dana.',
-                        style: TextStyle(
-                          fontFamily: 'PlusJakartaSans',
-                          fontSize: 13,
-                          color: Colors.white.withOpacity(0.88),
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      onPressed: () => provider.loadDisbursementData(),
-                      icon: const Icon(Icons.refresh_rounded, color: Colors.white),
-                      tooltip: 'Segarkan Data',
-                      style: IconButton.styleFrom(
-                        backgroundColor: Colors.white.withOpacity(0.18),
-                      ),
+                      ],
                     ),
-                    if (hasUnsettled) ...[
-                      const SizedBox(width: 8),
-                      ElevatedButton.icon(
-                        onPressed: () => _showBatchDisbursementDialog(provider),
-                        icon: const Icon(Icons.bolt_rounded, size: 16),
-                        label: const Text(
-                          '⚡ Settle Semua Stan',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: _primary,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.18),
-                    borderRadius: BorderRadius.circular(30),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.auto_graph_rounded, color: Colors.white, size: 14),
-                      SizedBox(width: 6),
-                      Text(
-                        'AUTO-SETTLEMENT & ZERO DISCREPANCY',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w900,
-                          color: Colors.white,
-                          letterSpacing: 0.8,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Disbursement & Pembagian Omzet',
-                  style: TextStyle(
-                    fontFamily: 'PlusJakartaSans',
-                    fontSize: 22,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.white,
-                    letterSpacing: -0.6,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Pencairan dana otomatis dari kasir pusat ke rekening masing-masing stan dengan pemisahan bagi hasil presisi tanpa risiko selisih dana.',
-                  style: TextStyle(
-                    fontFamily: 'PlusJakartaSans',
-                    fontSize: 12.5,
-                    color: Colors.white.withOpacity(0.88),
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    IconButton(
-                      onPressed: () => provider.loadDisbursementData(),
-                      icon: const Icon(Icons.refresh_rounded, color: Colors.white),
-                      tooltip: 'Segarkan Data',
-                      style: IconButton.styleFrom(
-                        backgroundColor: Colors.white.withOpacity(0.18),
-                      ),
-                    ),
-                    if (hasUnsettled)
-                      ElevatedButton.icon(
-                        onPressed: () => _showBatchDisbursementDialog(provider),
-                        icon: const Icon(Icons.bolt_rounded, size: 16),
-                        label: const Text(
-                          '⚡ Settle Semua Stan',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: _primary,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDisbursementKpiCapsule({
+    required IconData icon,
+    required String title,
+    required String value,
+    required String subtitle,
+    Color? iconColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white.withOpacity(0.2), width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.18),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(icon, color: iconColor ?? Colors.white, size: 15),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontFamily: 'PlusJakartaSans',
+                    color: Colors.white.withOpacity(0.82),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: const TextStyle(
+                fontFamily: 'PlusJakartaSans',
+                color: Colors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.w900,
+                letterSpacing: -0.3,
+              ),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            subtitle,
+            style: TextStyle(
+              fontFamily: 'PlusJakartaSans',
+              color: Colors.white.withOpacity(0.72),
+              fontSize: 10,
+              fontWeight: FontWeight.w500,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
     );
   }
 
@@ -4977,6 +5193,178 @@ extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
     );
   }
 
+  Widget _buildHoldingAccountCard(ReconciliationSummary rec, bool isDesktop) {
+    final bool isXendit = rec.gatewayMode.startsWith('xendit');
+    final Color badgeColor = isXendit ? const Color(0xFF0284C7) : const Color(0xFF005F5A);
+
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(isDesktop ? 20 : 16),
+      decoration: BoxDecoration(
+        color: _card,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: badgeColor.withOpacity(0.28), width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: badgeColor.withOpacity(0.05),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: badgeColor.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(Icons.account_balance_rounded, color: badgeColor, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Akun Penampung Dana Kasir Pusat',
+                          style: TextStyle(
+                            fontFamily: 'PlusJakartaSans',
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                            color: _onSurf,
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: badgeColor.withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            rec.gatewayMode == 'xendit_sandbox'
+                                ? 'XENDIT SANDBOX AKTIF'
+                                : rec.gatewayMode == 'xendit_live'
+                                    ? 'XENDIT LIVE'
+                                    : 'MODE SIMULATOR',
+                            style: TextStyle(
+                              fontFamily: 'PlusJakartaSans',
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: badgeColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      rec.holdingAccountName,
+                      style: TextStyle(
+                        fontFamily: 'PlusJakartaSans',
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: _onSurfVar,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: _surfLow,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Dana Mengendap (Belum Cair + Komisi)',
+                      style: TextStyle(
+                        fontFamily: 'PlusJakartaSans',
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: _onSurfVar,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _rp(rec.holdingBalance),
+                      style: TextStyle(
+                        fontFamily: 'PlusJakartaSans',
+                        fontSize: 16,
+                        fontWeight: FontWeight.w900,
+                        color: _onSurf,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (rec.xenditBalance != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: badgeColor.withOpacity(0.08),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Saldo Xendit Balance (API Live)',
+                        style: TextStyle(
+                          fontFamily: 'PlusJakartaSans',
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: badgeColor,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        _rp(rec.xenditBalance!),
+                        style: TextStyle(
+                          fontFamily: 'PlusJakartaSans',
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: badgeColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'Seluruh pembayaran QRIS & tunai pelanggan masuk ke penampung pusat ini terlebih dahulu sebelum dicairkan ke rekening masing-masing stan kantin.',
+            style: TextStyle(
+              fontFamily: 'PlusJakartaSans',
+              fontSize: 11.5,
+              color: _onSurfVar,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildStanSettlementSection(KasirDashboardProvider provider, bool isDesktop) {
     final stans = provider.stanSettlements;
 
@@ -4996,21 +5384,79 @@ extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
                 letterSpacing: -0.4,
               ),
             ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: _primary.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                '${stans.length} Mitra Stan',
-                style: TextStyle(
-                  fontFamily: 'PlusJakartaSans',
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  color: _primary,
+            Row(
+              children: [
+                if (stans.length > 2) ...[
+                  IconButton(
+                    onPressed: () {
+                      if (!_stanScrollController.hasClients) return;
+                      _stanScrollController.animateTo(
+                        (_stanScrollController.offset - 390).clamp(
+                          0.0,
+                          _stanScrollController.position.maxScrollExtent,
+                        ),
+                        duration: const Duration(milliseconds: 300),
+                        curve: Curves.easeInOut,
+                      );
+                    },
+                    icon: const Icon(Icons.chevron_left_rounded, size: 20),
+                    color: _onSurfVar,
+                    constraints: const BoxConstraints(),
+                    style: IconButton.styleFrom(
+                      padding: const EdgeInsets.all(6),
+                      backgroundColor: _card,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        side: BorderSide(color: _outlineVar.withOpacity(0.5)),
+                      ),
+                    ),
+                    tooltip: 'Geser ke Kiri',
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton(
+                    onPressed: () {
+                      if (!_stanScrollController.hasClients) return;
+                      _stanScrollController.animateTo(
+                        (_stanScrollController.offset + 390).clamp(
+                          0.0,
+                          _stanScrollController.position.maxScrollExtent,
+                        ),
+                        duration: const Duration(milliseconds: 300),
+                        curve: Curves.easeInOut,
+                      );
+                    },
+                    icon: const Icon(Icons.chevron_right_rounded, size: 20),
+                    color: _onSurfVar,
+                    constraints: const BoxConstraints(),
+                    style: IconButton.styleFrom(
+                      padding: const EdgeInsets.all(6),
+                      backgroundColor: _card,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        side: BorderSide(color: _outlineVar.withOpacity(0.5)),
+                      ),
+                    ),
+                    tooltip: 'Geser ke Kanan',
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: _primary.withOpacity(0.08),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '${stans.length} Mitra Stan',
+                    style: TextStyle(
+                      fontFamily: 'PlusJakartaSans',
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: _primary,
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
           ],
         ),
@@ -5026,20 +5472,32 @@ extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
             ),
           )
         else
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: isDesktop ? 2 : 1,
-              crossAxisSpacing: 16,
-              mainAxisSpacing: 16,
-              mainAxisExtent: isDesktop ? 260 : 275,
+          SizedBox(
+            height: 195,
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context).copyWith(
+                dragDevices: {
+                  PointerDeviceKind.touch,
+                  PointerDeviceKind.mouse,
+                  PointerDeviceKind.trackpad,
+                },
+              ),
+              child: ListView.separated(
+                controller: _stanScrollController,
+                scrollDirection: Axis.horizontal,
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                itemCount: stans.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 16),
+                itemBuilder: (ctx, index) {
+                  final stan = stans[index];
+                  return SizedBox(
+                    width: isDesktop ? 390 : 340,
+                    child: _buildStanCard(stan, provider),
+                  );
+                },
+              ),
             ),
-            itemCount: stans.length,
-            itemBuilder: (ctx, index) {
-              final stan = stans[index];
-              return _buildStanCard(stan, provider);
-            },
           ),
       ],
     );
@@ -5047,11 +5505,11 @@ extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
 
   Widget _buildStanCard(StanSettlementItem stan, KasirDashboardProvider provider) {
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: _card,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: _outlineVar.withOpacity(0.6)),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _outlineVar.withOpacity(0.55)),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.02),
@@ -5066,15 +5524,15 @@ extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
           Row(
             children: [
               Container(
-                width: 42,
-                height: 42,
+                width: 36,
+                height: 36,
                 decoration: BoxDecoration(
                   color: _primary.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(Icons.storefront_rounded, color: _primary, size: 22),
+                child: Icon(Icons.storefront_rounded, color: _primary, size: 20),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -5083,7 +5541,7 @@ extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
                       stan.stanName,
                       style: TextStyle(
                         fontFamily: 'PlusJakartaSans',
-                        fontSize: 16,
+                        fontSize: 15,
                         fontWeight: FontWeight.w800,
                         color: _onSurf,
                       ),
@@ -5094,7 +5552,7 @@ extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
                       '${stan.bankName} • ${stan.accountNumber} (a/n ${stan.accountName})',
                       style: TextStyle(
                         fontFamily: 'PlusJakartaSans',
-                        fontSize: 11.5,
+                        fontSize: 11,
                         color: _onSurfVar,
                         fontWeight: FontWeight.w500,
                       ),
@@ -5106,18 +5564,20 @@ extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
               ),
               IconButton(
                 onPressed: () => _showEditStanAccountDialog(provider, stan),
-                icon: const Icon(Icons.edit_outlined, size: 18),
+                icon: const Icon(Icons.edit_outlined, size: 17),
                 color: _primary,
                 tooltip: 'Edit Rekening & Komisi',
+                padding: const EdgeInsets.all(6),
+                constraints: const BoxConstraints(),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
               color: _surfLow,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(12),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -5126,12 +5586,12 @@ extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Omzet Kotor', style: TextStyle(fontSize: 10.5, color: _onSurfVar), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      Text('Omzet Kotor', style: TextStyle(fontSize: 10, color: _onSurfVar), maxLines: 1, overflow: TextOverflow.ellipsis),
                       const SizedBox(height: 2),
                       FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerLeft,
-                        child: Text(_rp(stan.unsettledGross), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: _onSurf)),
+                        child: Text(_rp(stan.unsettledGross), style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _onSurf)),
                       ),
                     ],
                   ),
@@ -5141,12 +5601,12 @@ extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      Text('Komisi (${stan.commissionRate}%)', style: TextStyle(fontSize: 10.5, color: _onSurfVar), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      Text('Komisi (${stan.commissionRate}%)', style: TextStyle(fontSize: 10, color: _onSurfVar), maxLines: 1, overflow: TextOverflow.ellipsis),
                       const SizedBox(height: 2),
                       FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.center,
-                        child: Text('-${_rp(stan.unsettledCommission)}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Colors.redAccent)),
+                        child: Text('-${_rp(stan.unsettledCommission)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.redAccent)),
                       ),
                     ],
                   ),
@@ -5156,12 +5616,12 @@ extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text('Hak Bersih Siap Cair', style: TextStyle(fontSize: 10.5, color: _primary, fontWeight: FontWeight.bold), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      Text('Hak Bersih Siap Cair', style: TextStyle(fontSize: 10, color: _primary, fontWeight: FontWeight.bold), maxLines: 1, overflow: TextOverflow.ellipsis),
                       const SizedBox(height: 2),
                       FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerRight,
-                        child: Text(_rp(stan.unsettledNet), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: _primary)),
+                        child: Text(_rp(stan.unsettledNet), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, color: _primary)),
                       ),
                     ],
                   ),
@@ -5185,19 +5645,19 @@ extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
               if (stan.canDisburse)
                 ElevatedButton.icon(
                   onPressed: () => _showSingleDisbursementDialog(provider, stan),
-                  icon: const Icon(Icons.payments_rounded, size: 14),
-                  label: const Text('Cairkan Dana', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                  icon: const Icon(Icons.payments_rounded, size: 13),
+                  label: const Text('Cairkan Dana', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5)),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: _primary,
                     foregroundColor: Colors.white,
                     elevation: 0,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
                   ),
                 )
               else
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                   decoration: BoxDecoration(
                     color: Colors.green.withOpacity(0.1),
                     borderRadius: BorderRadius.circular(8),
@@ -5205,9 +5665,9 @@ extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.check_circle_rounded, color: Colors.green, size: 14),
+                      Icon(Icons.check_circle_rounded, color: Colors.green, size: 13),
                       SizedBox(width: 4),
-                      Text('Semua Lunas', style: TextStyle(color: Colors.green, fontSize: 11, fontWeight: FontWeight.bold)),
+                      Text('Semua Lunas', style: TextStyle(color: Colors.green, fontSize: 10.5, fontWeight: FontWeight.bold)),
                     ],
                   ),
                 ),
@@ -5421,21 +5881,21 @@ extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
                 if (!dialogCtx.mounted) return;
                 Navigator.pop(dialogCtx);
                 if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Pencairan dana untuk "${stan.stanName}" berhasil diproses!'),
-                    backgroundColor: const Color(0xFF005F5A),
-                  ),
+                _showSuccessDialog(
+                  context: context,
+                  title: 'Pencairan Dana Berhasil',
+                  message:
+                      'Dana bagi hasil sebesar ${_rp(stan.unsettledNet)} untuk mitra stan "${stan.stanName}" telah berhasil dicairkan ke rekening ${stan.bankName} (${stan.accountNumber}) a.n ${stan.accountName}!',
+                  icon: Icons.payments_rounded,
                 );
               } catch (e) {
                 if (!dialogCtx.mounted) return;
                 setModalState(() => isSubmitting = false);
                 if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Gagal mencairkan dana: $e'),
-                    backgroundColor: Colors.red,
-                  ),
+                _showErrorDialog(
+                  context: context,
+                  title: 'Pencairan Dana Gagal',
+                  message: 'Gagal memproses pencairan dana untuk "${stan.stanName}": $e',
                 );
               }
             }
@@ -5642,21 +6102,21 @@ extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
                 if (!dialogCtx.mounted) return;
                 Navigator.pop(dialogCtx);
                 if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Auto-settlement untuk ${eligibleStans.length} stan berhasil diselesaikan!'),
-                    backgroundColor: const Color(0xFF005F5A),
-                  ),
+                _showSuccessDialog(
+                  context: context,
+                  title: 'Auto-Settlement Berhasil',
+                  message:
+                      'Pencairan dana serentak untuk ${eligibleStans.length} mitra stan dengan total transfer ${_rp(totalNet)} telah berhasil diselesaikan secara otomatis!',
+                  icon: Icons.verified_rounded,
                 );
               } catch (e) {
                 if (!dialogCtx.mounted) return;
                 setModalState(() => isSubmitting = false);
                 if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Gagal auto-settlement: $e'),
-                    backgroundColor: Colors.red,
-                  ),
+                _showErrorDialog(
+                  context: context,
+                  title: 'Auto-Settlement Gagal',
+                  message: 'Gagal mengeksekusi auto-settlement: $e',
                 );
               }
             }
@@ -5833,21 +6293,21 @@ extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
                 if (!dialogCtx.mounted) return;
                 Navigator.pop(dialogCtx);
                 if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Rekening & komisi stan "${stan.stanName}" berhasil diperbarui!'),
-                    backgroundColor: const Color(0xFF005F5A),
-                  ),
+                _showSuccessDialog(
+                  context: context,
+                  title: 'Rekening Berhasil Disimpan',
+                  message:
+                      'Informasi rekening bank dan komisi bagi hasil untuk mitra stan "${stan.stanName}" telah berhasil diperbarui!',
+                  icon: Icons.account_balance_rounded,
                 );
               } catch (e) {
                 if (!dialogCtx.mounted) return;
                 setModalState(() => isSubmitting = false);
                 if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Gagal menyimpan rekening: $e'),
-                    backgroundColor: Colors.red,
-                  ),
+                _showErrorDialog(
+                  context: context,
+                  title: 'Gagal Menyimpan Rekening',
+                  message: 'Terjadi kesalahan saat menyimpan rekening stan: $e',
                 );
               }
             }
@@ -5965,4 +6425,55 @@ extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
       },
     );
   }
+}
+
+class DonutChartPainter extends CustomPainter {
+  final List<double> values;
+  final List<Color> colors;
+  final double strokeWidth;
+
+  DonutChartPainter({
+    required this.values,
+    required this.colors,
+    this.strokeWidth = 14,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double total = values.fold(0.0, (sum, v) => sum + v);
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = (math.min(size.width, size.height) - strokeWidth) / 2;
+
+    if (total <= 0) {
+      final emptyPaint = Paint()
+        ..color = Colors.grey.withOpacity(0.18)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeWidth;
+      canvas.drawCircle(center, radius, emptyPaint);
+      return;
+    }
+
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    double startAngle = -math.pi / 2;
+    const double gapAngle = 0.05;
+    final int positiveSlices = values.where((v) => v > 0).length;
+    final double totalGap = positiveSlices > 1 ? positiveSlices * gapAngle : 0.0;
+    final double availableAngle = (2 * math.pi) - totalGap;
+
+    for (int i = 0; i < values.length; i++) {
+      if (values[i] <= 0) continue;
+      final sweepAngle = (values[i] / total) * availableAngle;
+      final paint = Paint()
+        ..color = colors[i % colors.length]
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeWidth
+        ..strokeCap = StrokeCap.round;
+
+      canvas.drawArc(rect, startAngle, sweepAngle, false, paint);
+      startAngle += sweepAngle + (positiveSlices > 1 ? gapAngle : 0.0);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant DonutChartPainter oldDelegate) => true;
 }

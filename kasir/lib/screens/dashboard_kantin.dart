@@ -274,7 +274,7 @@ class _DashboardKantinState extends State<DashboardKantin> {
             // Sidebar Kiri (Desktop)
             if (isDesktop)
               Container(
-                width: 220,
+                width: 250,
                 height: double.infinity,
                 decoration: BoxDecoration(
                   color: sidebarColor,
@@ -323,7 +323,7 @@ class _DashboardKantinState extends State<DashboardKantin> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  // 1. Welcome Banner Hero
+                                  // 1. Welcome Banner Hero (Kelola Kantin Anda Lebih Cepat)
                                   _buildWelcomeBanner(
                                     primaryColor,
                                     primaryContainer,
@@ -331,18 +331,20 @@ class _DashboardKantinState extends State<DashboardKantin> {
                                     secondaryContainer,
                                     onSecondaryContainer,
                                   ),
-                                  const SizedBox(height: 20),
-                                  // Early Warning System: Peringatan Dini Stok Menipis
-                                  _buildStockEarlyWarningBanner(
-                                    context,
-                                    provider,
-                                    isDark,
-                                    primaryColor,
-                                    cardColor,
-                                    borderColor,
-                                    textColor,
-                                    subTextColor,
-                                  ),
+                                  if (provider.lowStockProducts.isNotEmpty) ...[
+                                    const SizedBox(height: 20),
+                                    // Early Warning System: Peringatan Dini Stok Menipis
+                                    _buildStockEarlyWarningBanner(
+                                      context,
+                                      provider,
+                                      isDark,
+                                      primaryColor,
+                                      cardColor,
+                                      borderColor,
+                                      textColor,
+                                      subTextColor,
+                                    ),
+                                  ],
                                   const SizedBox(height: 24),
                                   // 2. Konten Vertikal Terintegrasi (Single Column)
                                   _buildStatsGrid(
@@ -578,15 +580,19 @@ class _DashboardKantinState extends State<DashboardKantin> {
                       : colors.onSurfaceVariant.withOpacity(0.7),
                 ),
                 const SizedBox(width: 12),
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontFamily: 'PlusJakartaSans',
-                    fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
-                    fontSize: 13.5,
-                    color: isActive
-                        ? colors.primary
-                        : colors.onSurfaceVariant.withOpacity(0.8),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'PlusJakartaSans',
+                      fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
+                      fontSize: 13.5,
+                      color: isActive
+                          ? colors.primary
+                          : colors.onSurfaceVariant.withOpacity(0.8),
+                    ),
                   ),
                 ),
               ],
@@ -635,13 +641,17 @@ class _DashboardKantinState extends State<DashboardKantin> {
                   color: colors.onSurfaceVariant.withOpacity(0.7),
                 ),
                 const SizedBox(width: 12),
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontFamily: 'PlusJakartaSans',
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13.5,
-                    color: colors.onSurfaceVariant.withOpacity(0.8),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'PlusJakartaSans',
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13.5,
+                      color: colors.onSurfaceVariant.withOpacity(0.8),
+                    ),
                   ),
                 ),
               ],
@@ -676,13 +686,17 @@ class _DashboardKantinState extends State<DashboardKantin> {
               children: [
                 Icon(icon, size: 20, color: iconColor),
                 const SizedBox(width: 12),
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontFamily: 'PlusJakartaSans',
-                    fontWeight: FontWeight.w800,
-                    fontSize: 13.5,
-                    color: iconColor,
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'PlusJakartaSans',
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13.5,
+                      color: iconColor,
+                    ),
                   ),
                 ),
               ],
@@ -859,7 +873,7 @@ class _DashboardKantinState extends State<DashboardKantin> {
     );
   }
 
-  /// Welcome Banner Hero Section Widget
+  /// Welcome Banner Hero Section Widget (Kelola Kantin Anda Lebih Cepat)
   Widget _buildWelcomeBanner(
     Color primaryColor,
     Color primaryContainer,
@@ -994,49 +1008,6 @@ class _DashboardKantinState extends State<DashboardKantin> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 24),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: [
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF7DD6CE),
-                        foregroundColor: const Color(0xFF0B1C30),
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 14,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(9999),
-                        ),
-                      ),
-                      onPressed: () async {
-                        await Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                PesananScreen(userId: widget.userId),
-                          ),
-                        );
-                        if (mounted) {
-                          context
-                              .read<DashboardKantinProvider>()
-                              .loadDashboardData(widget.userId);
-                        }
-                      },
-                      icon: const Icon(Icons.remove_red_eye_sharp, size: 16),
-                      label: const Text(
-                        'Lihat Pesanan',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w900,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
               ],
             ),
           ),
@@ -1061,67 +1032,7 @@ class _DashboardKantinState extends State<DashboardKantin> {
     final lowStockItems = provider.lowStockProducts;
 
     if (lowStockItems.isEmpty) {
-      // Status Tenang: Semua Stok Aman
-      return Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-        decoration: BoxDecoration(
-          color: isDark
-              ? const Color(0xFF0F2922)
-              : const Color(0xFFE8F5E9),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isDark
-                ? const Color(0xFF1B5E20).withOpacity(0.4)
-                : const Color(0xFF81C784).withOpacity(0.5),
-            width: 1.2,
-          ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: const Color(0xFF2E7D32).withOpacity(0.15),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.verified_rounded,
-                color: Color(0xFF2E7D32),
-                size: 20,
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Semua Persediaan Menu Aman',
-                    style: TextStyle(
-                      fontFamily: 'PlusJakartaSans',
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF1B5E20),
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Seluruh menu kantin saat ini memiliki stok di atas ambang batas minimum persediaan.',
-                    style: TextStyle(
-                      fontFamily: 'PlusJakartaSans',
-                      fontSize: 11.5,
-                      color: isDark
-                          ? Colors.white70
-                          : const Color(0xFF2E7D32).withOpacity(0.85),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
+      return const SizedBox.shrink();
     }
 
     // Status Bahaya / Peringatan Dini: Stok Menipis atau Habis
@@ -1388,6 +1299,98 @@ class _DashboardKantinState extends State<DashboardKantin> {
     );
   }
 
+  /// POPUP DIALOG FEEDBACK (Sama seperti di Produk Screen)
+  Future<void> _showPopup({
+    required String title,
+    required String message,
+    bool isError = false,
+  }) async {
+    final isDark = context.read<DashboardKantinProvider>().isDarkMode;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return Dialog(
+          backgroundColor: isDark ? const Color(0xFF1A1A1E) : Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 300),
+            padding: const EdgeInsets.all(20),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: isError
+                          ? Colors.red.withOpacity(0.1)
+                          : const Color(0xFF005F5A).withOpacity(0.1),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      isError ? Icons.close_rounded : Icons.check_rounded,
+                      size: 24,
+                      color: isError ? Colors.red : const Color(0xFF005F5A),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontFamily: 'PlusJakartaSans',
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : Colors.black,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    message,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: 'PlusJakartaSans',
+                      color: isDark ? Colors.grey.shade400 : Colors.black54,
+                      height: 1.4,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: () => Navigator.pop(dialogContext),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: isError
+                            ? const Color(0xFFBA1A1A)
+                            : const Color(0xFF005F5A),
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        elevation: 0,
+                      ),
+                      child: const Text(
+                        'OK',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   /// DIALOG MODAL RESTOCK CEPAT DARI DASBOR
   void _showQuickRestockDialog({
     required BuildContext context,
@@ -1418,11 +1421,10 @@ class _DashboardKantinState extends State<DashboardKantin> {
             Future<void> submit() async {
               final val = int.tryParse(controller.text.trim()) ?? 0;
               if (val <= 0) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Masukkan jumlah penambahan stok yang valid (> 0)'),
-                    backgroundColor: Colors.red,
-                  ),
+                _showPopup(
+                  title: 'Gagal',
+                  message: 'Masukkan jumlah penambahan stok yang valid (> 0).',
+                  isError: true,
                 );
                 return;
               }
@@ -1434,18 +1436,15 @@ class _DashboardKantinState extends State<DashboardKantin> {
               if (!mounted) return;
 
               if (ok) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Berhasil menambah +$val porsi stok untuk "$productName"!'),
-                    backgroundColor: const Color(0xFF005F5A),
-                  ),
+                _showPopup(
+                  title: 'Berhasil',
+                  message: 'Berhasil menambah +$val porsi stok untuk "$productName"!',
                 );
               } else {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Gagal menambah stok. Silakan coba lagi.'),
-                    backgroundColor: Colors.red,
-                  ),
+                _showPopup(
+                  title: 'Gagal',
+                  message: 'Gagal menambah stok produk. Silakan coba lagi.',
+                  isError: true,
                 );
               }
             }

@@ -1,4 +1,6 @@
 const User = require('../models/user');
+const PasswordReset = require('../models/passwordReset');
+const EmailService = require('../services/emailService');
 const crypto = require('crypto');
 
 class AuthController {
@@ -118,35 +120,125 @@ class AuthController {
     }
   }
 
+  /**
+   * POST /api/auth/request-reset
+   * Mengirim kode verifikasi OTP 6 digit ke email pengguna
+   */
+  static async requestPasswordReset(req, res) {
+    try {
+      const body = req.body || {};
+      const identifier = (body.identifier || body.email || body.username || '').trim();
+
+      if (!identifier) {
+        return res.status(400).json({
+          success: false,
+          error: 'Email atau username wajib diisi'
+        });
+      }
+
+      const user = await User.findByUsernameOrEmail(identifier);
+      if (!user) {
+        return res.status(404).json({
+          success: false,
+          error: 'Akun dengan email atau username tersebut tidak ditemukan'
+        });
+      }
+
+      if (!user.email) {
+        return res.status(400).json({
+          success: false,
+          error: 'Akun ini tidak memiliki alamat email terdaftar'
+        });
+      }
+
+      // Generate 6 digit numeric OTP
+      const otpCode = crypto.randomInt(100000, 999999).toString();
+      // Expiration: 15 menit
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+      // Simpan ke database
+      await PasswordReset.create(user.email, otpCode, expiresAt);
+
+      // Kirim email
+      const emailResult = await EmailService.sendPasswordResetOtp(user.email, user.username, otpCode);
+
+      // Mask email untuk tampilan UI (contoh: "ma***@gmail.com")
+      const [namePart, domainPart] = user.email.split('@');
+      const maskedName = namePart.length > 2
+        ? namePart.substring(0, 2) + '*'.repeat(Math.max(1, namePart.length - 2))
+        : namePart + '***';
+      const maskedEmail = `${maskedName}@${domainPart}`;
+
+      res.status(200).json({
+        success: true,
+        message: 'Kode verifikasi reset kata sandi telah dikirim ke email Anda',
+        email: user.email,
+        maskedEmail: maskedEmail,
+        expiresInMinutes: 15,
+        simulated: emailResult.simulated || false,
+        ...(emailResult.simulated ? { debugOtp: otpCode } : {})
+      });
+    } catch (error) {
+      console.error('Error in requestPasswordReset:', error);
+      res.status(500).json({ success: false, error: error.message });
+    }
+  }
+
+  /**
+   * POST /api/auth/reset-password
+   * Memvalidasi OTP dan mereset kata sandi baru
+   */
   static async resetPassword(req, res) {
     try {
       const body = req.body || {};
-      const { username, password } = body;
+      const { email, username, code, otp, password, newPassword } = body;
+      const targetPassword = newPassword || password;
+      const targetCode = (code || otp || '').toString().trim();
+      const identifier = (email || username || '').trim();
 
-      if (!username || !password) {
+      if (!identifier || !targetCode || !targetPassword) {
         return res.status(400).json({
-          error: 'Missing required fields',
-          required: ['username', 'password']
+          success: false,
+          error: 'Semua kolom wajib diisi (email/username, kode verifikasi, kata sandi baru)',
+          required: ['email/username', 'code', 'password']
         });
       }
 
-      if (password.length < 6) {
+      if (targetPassword.length < 6) {
         return res.status(400).json({
-          error: 'Password minimal 6 karakter'
+          success: false,
+          error: 'Kata sandi baru minimal 6 karakter'
         });
       }
 
-      const user = await User.findByUsername(username);
+      const user = await User.findByUsernameOrEmail(identifier);
       if (!user) {
-        return res.status(404).json({ error: 'Username tidak ditemukan' });
+        return res.status(404).json({ success: false, error: 'Pengguna tidak ditemukan' });
       }
 
-      const hashedPassword = crypto.createHash('sha256').update(password).digest('hex');
-      await User.updatePassword(username, hashedPassword);
+      // Validasi OTP
+      const validReset = await PasswordReset.findValid(user.email, targetCode);
+      if (!validReset) {
+        return res.status(400).json({
+          success: false,
+          error: 'Kode verifikasi salah atau sudah kadaluarsa (berlaku 15 menit)'
+        });
+      }
 
-      res.status(200).json({ message: 'Kata sandi berhasil diperbarui' });
+      // Hash password baru dan update user
+      const hashedPassword = crypto.createHash('sha256').update(targetPassword).digest('hex');
+      await User.updatePassword(user.username, hashedPassword);
+
+      // Tandai OTP telah digunakan
+      await PasswordReset.markAsUsed(validReset.id);
+
+      res.status(200).json({
+        success: true,
+        message: 'Kata sandi berhasil diperbarui. Silakan masuk kembali.'
+      });
     } catch (error) {
-      res.status(500).json({ error: error.message });
+      console.error('Error in resetPassword:', error);
+      res.status(500).json({ success: false, error: error.message });
     }
   }
 
@@ -176,10 +268,15 @@ class AuthController {
           path: '/api/auth/login',
           body: ['username', 'password']
         },
+        requestReset: {
+          method: 'POST',
+          path: '/api/auth/request-reset',
+          body: ['identifier (username or email)']
+        },
         resetPassword: {
           method: 'POST',
           path: '/api/auth/reset-password',
-          body: ['username', 'password']
+          body: ['email or username', 'code', 'password']
         }
       }
     });

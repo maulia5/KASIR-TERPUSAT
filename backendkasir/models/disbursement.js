@@ -1,4 +1,5 @@
 const pool = require('../database/db');
+const XenditService = require('../services/xenditService');
 
 class Disbursement {
   /**
@@ -92,9 +93,22 @@ class Disbursement {
         };
       });
 
-      // 3. Rekonsiliasi dan Deteksi Selisih
+      // 3. Rekonsiliasi, deteksi selisih, dan cek saldo penampung pusat (Xendit Balance)
       const discrepancy = totalCashierIn - totalStanGross;
       const isBalanced = Math.abs(discrepancy) < 0.01;
+      const holdingBalance = Math.max(0, totalCashierIn - totalDisbursed);
+
+      let xenditBalance = null;
+      if (XenditService.isEnabled()) {
+        try {
+          const balRes = await XenditService.getBalance();
+          if (balRes && balRes.balance !== undefined && balRes.balance !== null) {
+            xenditBalance = Math.round(Number(balRes.balance));
+          }
+        } catch (balErr) {
+          console.warn('Gagal mengambil saldo Xendit Balance:', balErr.message);
+        }
+      }
 
       return {
         total_cashier_in: totalCashierIn,
@@ -106,6 +120,17 @@ class Disbursement {
         total_disbursed: totalDisbursed,
         discrepancy: discrepancy,
         is_balanced: isBalanced,
+        gateway_info: {
+          provider: XenditService.isEnabled() ? 'xendit' : 'simulator',
+          mode: XenditService.getModeLabel(),
+          holding_account_name: XenditService.isEnabled()
+            ? (XenditService.isSandbox()
+                ? 'Xendit Balance (Test Mode / Sandbox)'
+                : 'Xendit Merchant Balance (Live)')
+            : 'Penampung Kasir Pusat (Simulator Lokal)',
+          holding_balance: holdingBalance,
+          xendit_balance: xenditBalance
+        },
         stans: stanSummaries
       };
     } finally {
@@ -252,10 +277,40 @@ class Disbursement {
       const commissionAmount = Math.round(grossAmount * (rate / 100));
       const netAmount = grossAmount - commissionAmount;
 
-      // 3. Buat kode disbursement unik
+      // 3. Buat kode disbursement unik & eksekusi transfer via Xendit Payouts (jika aktif)
       const randomSuffix = Math.floor(1000 + Math.random() * 9000);
       const disbursementCode = `DSB-${Date.now().toString().slice(-8)}-${stanId}-${randomSuffix}`;
-      const pRef = paymentReference || `TRF-${acc.bank_name}-${Date.now().toString().slice(-6)}`;
+      let pRef = paymentReference || `TRF-${acc.bank_name}-${Date.now().toString().slice(-6)}`;
+      let dsbStatus = 'completed';
+      let gatewayMode = 'simulator';
+      let gatewayPayoutId = null;
+
+      if (XenditService.isEnabled() && (transferMethod || '').toLowerCase() !== 'cash') {
+        const cleanAccNum = String(acc.account_number || '').trim();
+        if (!cleanAccNum || cleanAccNum === '-') {
+          throw new Error(`Mitra stan "${acc.username}" belum mengisi nomor rekening tujuan pencairan.`);
+        }
+
+        const payoutRes = await XenditService.createPayout({
+          referenceId: disbursementCode,
+          bankName: acc.bank_name,
+          accountNumber: cleanAccNum,
+          accountHolderName: acc.account_name,
+          amount: netAmount,
+          description: notes || `Pencairan bagi hasil ${acc.username} (${disbursementCode})`
+        });
+
+        gatewayMode = XenditService.getModeLabel();
+        gatewayPayoutId = payoutRes.id || null;
+        if (gatewayPayoutId) {
+          pRef = gatewayPayoutId;
+        }
+        const remoteStatus = (payoutRes.status || '').toUpperCase();
+        if (remoteStatus === 'FAILED' || remoteStatus === 'CANCELLED') {
+          throw new Error(`Transfer Xendit gagal dengan status: ${remoteStatus}`);
+        }
+        dsbStatus = (remoteStatus === 'SUCCEEDED' || XenditService.isSandbox()) ? 'completed' : 'processing';
+      }
 
       // 4. Masukkan ke tabel disbursements
       const [dsbResult] = await connection.execute(`
@@ -263,7 +318,7 @@ class Disbursement {
           disbursement_code, stan_id, gross_amount, commission_rate, commission_amount,
           net_amount, bank_name, account_number, account_name, status,
           payment_reference, transfer_method, notes, disbursed_by, disbursed_at, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, NOW(), NOW())
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
       `, [
         disbursementCode,
         stanId,
@@ -274,6 +329,7 @@ class Disbursement {
         acc.bank_name,
         acc.account_number,
         acc.account_name,
+        dsbStatus,
         pRef,
         transferMethod,
         notes,
@@ -308,7 +364,9 @@ class Disbursement {
         account_name: acc.account_name,
         payment_reference: pRef,
         transfer_method: transferMethod,
-        status: 'completed',
+        status: dsbStatus,
+        gateway_mode: gatewayMode,
+        gateway_payout_id: gatewayPayoutId,
         items_count: detailRows.length
       };
     } catch (err) {

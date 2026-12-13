@@ -96,6 +96,17 @@ CREATE TABLE disbursement_accounts (
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS password_resets (
+  id INT PRIMARY KEY AUTO_INCREMENT,
+  email VARCHAR(120) NOT NULL,
+  otp_code VARCHAR(10) NOT NULL,
+  expires_at DATETIME NOT NULL,
+  is_used TINYINT(1) DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX (email),
+  INDEX (otp_code)
+);
+
 -- Triggers untuk Otomatisasi Pemotongan & Restorasi Stok
 DROP TRIGGER IF EXISTS trg_deduct_stock_on_transaction_detail;
 CREATE TRIGGER trg_deduct_stock_on_transaction_detail

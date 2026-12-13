@@ -1,5 +1,7 @@
 const Transaksi = require('../models/transaksi');
 const User = require('../models/user');
+const ExcelService = require('../services/excelService');
+const pool = require('../database/db');
 
 class TransaksiController {
   static async create(req, res) {
@@ -102,6 +104,87 @@ class TransaksiController {
       const transactions = await Transaksi.getAll();
       res.status(200).json({ transactions });
     } catch (error) {
+      res.status(500).json({ error: error.message });
+    }
+  }
+
+  static async exportExcel(req, res) {
+    try {
+      const { startDate, endDate, status } = req.query || {};
+
+      let sql = `
+        SELECT 
+          t.id, 
+          t.token, 
+          t.customer_name, 
+          t.total, 
+          t.payment_method, 
+          t.payment_status, 
+          t.status, 
+          t.paid_at, 
+          t.created_at, 
+          COALESCE(td.product_name, 'Menu') as product_name, 
+          COALESCE(td.quantity, 1) as quantity, 
+          COALESCE(td.price, td.subtotal, t.total, 0) as price, 
+          COALESCE(td.subtotal, t.total, 0) as subtotal, 
+          COALESCE(td.user_id, t.user_id) as stan_id, 
+          COALESCE(u.username, u_tx.username, 'Kantin') as stan_name 
+        FROM transactions t 
+        LEFT JOIN transactions_detail td ON t.token = td.token 
+        LEFT JOIN users u ON td.user_id = u.id 
+        LEFT JOIN users u_tx ON t.user_id = u_tx.id 
+      `;
+
+      const conditions = [];
+      const params = [];
+
+      if (startDate) {
+        conditions.push('t.created_at >= ?');
+        params.push(`${startDate} 00:00:00`);
+      }
+      if (endDate) {
+        conditions.push('t.created_at <= ?');
+        params.push(`${endDate} 23:59:59`);
+      }
+      if (status && status !== 'all') {
+        const normStatus = status.toLowerCase();
+        if (normStatus === 'paid' || normStatus === 'success') {
+          conditions.push("(t.status = 'success' OR t.status = 'paid')");
+        } else if (normStatus === 'pending' || normStatus === 'sent') {
+          conditions.push("(t.status = 'pending' OR t.status = 'sent')");
+        } else {
+          conditions.push('t.status = ?');
+          params.push(status);
+        }
+      }
+
+      if (conditions.length > 0) {
+        sql += ' WHERE ' + conditions.join(' AND ');
+      }
+
+      sql += ' ORDER BY t.created_at DESC, td.id ASC';
+
+      const [rows] = await pool.execute(sql, params);
+
+      const workbook = await ExcelService.generateTransaksiWorkbook(rows);
+
+      const now = new Date();
+      const datePart = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
+      const filename = `Laporan_Transaksi_KantinHub_${datePart}.xlsx`;
+
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      );
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${filename}"`
+      );
+
+      await workbook.xlsx.write(res);
+      res.end();
+    } catch (error) {
+      console.error('Error exporting transactions to Excel:', error);
       res.status(500).json({ error: error.message });
     }
   }

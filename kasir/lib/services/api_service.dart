@@ -59,6 +59,24 @@ class ApiService {
 
   static Uri _uri(String path) => Uri.parse('$baseUrl$path');
 
+  static Map<String, dynamic> _safeParseJson(http.Response response) {
+    if (response.body.isEmpty) return <String, dynamic>{};
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        return decoded;
+      }
+      return {'data': decoded};
+    } catch (_) {
+      if (response.statusCode == 404) {
+        throw Exception('Layanan tidak ditemukan (404). Silakan restart backend server.');
+      } else if (response.statusCode >= 500) {
+        throw Exception('Terjadi kesalahan pada server backend (' + response.statusCode.toString() + ').');
+      }
+      throw Exception('Format respon server tidak valid (' + response.statusCode.toString() + ').');
+    }
+  }
+
   static String get publicBaseUrl {
     return baseUrl.endsWith('/api')
         ? baseUrl.substring(0, baseUrl.length - 4)
@@ -185,6 +203,42 @@ class ApiService {
             data['transaksi'] as List<dynamic>? ??
             [])
         .cast<Map<String, dynamic>>();
+  }
+
+  static String getTransaksiExcelUrl({
+    String? startDate,
+    String? endDate,
+    String? status,
+  }) {
+    final queryParams = <String, String>{};
+    if (startDate != null && startDate.isNotEmpty) queryParams['startDate'] = startDate;
+    if (endDate != null && endDate.isNotEmpty) queryParams['endDate'] = endDate;
+    if (status != null && status.isNotEmpty) queryParams['status'] = status;
+    final uri = Uri.parse('$baseUrl/transactions/export-excel').replace(
+      queryParameters: queryParams.isEmpty ? null : queryParams,
+    );
+    return uri.toString();
+  }
+
+  static Future<List<int>> downloadTransaksiExcelBytes({
+    String? startDate,
+    String? endDate,
+    String? status,
+  }) async {
+    final queryParams = <String, String>{};
+    if (startDate != null && startDate.isNotEmpty) queryParams['startDate'] = startDate;
+    if (endDate != null && endDate.isNotEmpty) queryParams['endDate'] = endDate;
+    if (status != null && status.isNotEmpty) queryParams['status'] = status;
+
+    final uri = Uri.parse('$baseUrl/transactions/export-excel').replace(
+      queryParameters: queryParams.isEmpty ? null : queryParams,
+    );
+
+    final response = await http.get(uri);
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return response.bodyBytes;
+    }
+    throw Exception('Gagal mendownload berkas Excel (${response.statusCode}): ${response.body}');
   }
 
   static Future<void> updateTransaksiStatus(String id, String status) async {
@@ -322,9 +376,7 @@ class ApiService {
         'password': password,
       }),
     );
-    final data = response.body.isNotEmpty
-        ? jsonDecode(response.body) as Map<String, dynamic>
-        : <String, dynamic>{};
+    final data = _safeParseJson(response);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception(data['error']?.toString() ?? 'Gagal login');
     }
@@ -353,9 +405,7 @@ class ApiService {
       }),
     );
 
-    final data = response.body.isNotEmpty
-        ? jsonDecode(response.body) as Map<String, dynamic>
-        : <String, dynamic>{};
+    final data = _safeParseJson(response);
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception(data['error']?.toString() ?? 'Gagal registrasi');
@@ -367,15 +417,39 @@ class ApiService {
     };
   }
 
+  static Future<Map<String, dynamic>> requestPasswordReset({
+    required String identifier,
+  }) async {
+    final response = await http.post(
+      _uri('/auth/request-reset'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'identifier': identifier,
+      }),
+    );
+
+    final data = response.body.isNotEmpty
+        ? jsonDecode(response.body) as Map<String, dynamic>
+        : <String, dynamic>{};
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(data['error']?.toString() ?? 'Gagal meminta kode reset');
+    }
+
+    return data;
+  }
+
   static Future<Map<String, dynamic>> resetPassword({
-    required String username,
+    required String email,
+    required String code,
     required String password,
   }) async {
     final response = await http.post(
       _uri('/auth/reset-password'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({
-        'username': username,
+        'email': email,
+        'code': code,
         'password': password,
       }),
     );

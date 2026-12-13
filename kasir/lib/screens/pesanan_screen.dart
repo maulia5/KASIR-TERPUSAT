@@ -442,6 +442,7 @@ class _PesananScreenBodyState extends State<PesananScreenBody> {
               color: isDark ? Colors.white : const Color(0xFF005F5A),
               size: 18,
             ),
+            tooltip: 'Kembali ke Beranda',
             onPressed: () => Navigator.of(context).pop(),
           ),
           const SizedBox(width: 20),

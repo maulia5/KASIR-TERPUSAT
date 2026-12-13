@@ -3,6 +3,7 @@ const PaymentController = require('../controllers/paymentController');
 
 const router = express.Router();
 
+router.get('/config', PaymentController.getConfig);
 router.post('/charge', PaymentController.createCharge);
 router.get('/status/:token', PaymentController.checkStatus);
 router.post('/simulate-success', PaymentController.simulateSuccess);

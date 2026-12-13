@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import '../viewmodels/dashboard_kantin_provider.dart';
 import '../viewmodels/statistika_provider.dart';
 import '../theme/app_colors.dart';
@@ -32,24 +31,35 @@ class _StatistikaScreenState extends State<StatistikaScreen> {
     super.dispose();
   }
 
+  String _formatCurrency(int val) {
+    final format =
+        NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
+    return format.format(val);
+  }
+
+  String _formatCompact(double val) {
+    if (val >= 1000000) {
+      return 'Rp${(val / 1000000).toStringAsFixed(1)}jt';
+    } else if (val >= 1000) {
+      return 'Rp${(val / 1000).toStringAsFixed(0)}rb';
+    }
+    return 'Rp${val.toStringAsFixed(0)}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final dashboardProvider = context.watch<DashboardKantinProvider>();
     final statsProvider = context.watch<StatistikaProvider>();
 
     final isDark = dashboardProvider.isDarkMode;
-
     final c = AppColors.adaptive(isDark);
     final primaryColor = c.primary;
     final accentColor = c.accent;
-    final bgColor = c.background;
+    final bgColor = isDark ? const Color(0xFF101114) : const Color(0xFFF7F9FC);
     final cardColor = c.card;
-    final borderColor = c.outline;
+    final borderColor = c.outline.withOpacity(isDark ? 0.25 : 0.65);
     final textColor = c.textPrimary;
     final subTextColor = c.textSecondary;
-    final shadowColor = isDark
-        ? Colors.black.withOpacity(0.4)
-        : const Color(0xFF005F5A).withOpacity(0.04);
 
     final bool isLoading = statsProvider.loading;
     final List<Map<String, dynamic>> displayedTokens =
@@ -59,7 +69,9 @@ class _StatistikaScreenState extends State<StatistikaScreen> {
     final int totalOmzet = statsProvider.totalRevenue;
     final int totalSukses = statsProvider.successCount;
     final int totalPendingGagal = statsProvider.pendingFailedCount;
-    final int rataRataTransaksi = statsProvider.averageTransactionSize;
+    final int rataRata = statsProvider.averageTransactionSize;
+    final List<Map<String, dynamic>> topProducts = statsProvider.topProducts;
+    final Map<String, dynamic> paymentStats = statsProvider.paymentMethodStats;
 
     return Theme(
       data: Theme.of(context).copyWith(
@@ -67,372 +79,420 @@ class _StatistikaScreenState extends State<StatistikaScreen> {
         scaffoldBackgroundColor: bgColor,
       ),
       child: Scaffold(
-        appBar: AppBar(
-          backgroundColor: cardColor,
-          elevation: 0,
-          leading: IconButton(
-            icon: Icon(Icons.arrow_back_ios_new_rounded,
-                color: textColor, size: 18),
-            onPressed: () => Navigator.pop(context),
-          ),
-          title: Text(
-            'Statistika Bisnis',
-            style: TextStyle(
-              fontFamily: 'PlusJakartaSans',
-              color: textColor,
-              fontSize: 18,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          bottom: PreferredSize(
-            preferredSize: const Size.fromHeight(1),
-            child: Divider(color: borderColor.withOpacity(0.5), height: 1),
-          ),
-          actions: [
-            Padding(
-              padding: const EdgeInsets.only(right: 12.0),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: primaryColor.withOpacity(0.08),
-                  shape: BoxShape.circle,
-                ),
-                child: IconButton(
-                  icon: Icon(Icons.refresh_rounded,
-                      color: primaryColor, size: 22),
-                  onPressed: () {
-                    statsProvider.loadData(widget.userId);
-                  },
-                ),
-              ),
-            )
-          ],
-        ),
+        backgroundColor: bgColor,
         body: SafeArea(
-          child: isLoading
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      CircularProgressIndicator(
-                        color: primaryColor,
-                        strokeWidth: 3,
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        'Memuat data statistik...',
-                        style: TextStyle(
-                          fontFamily: 'PlusJakartaSans',
-                          fontSize: 14,
-                          color: subTextColor,
+          child: SingleChildScrollView(
+            physics: const ClampingScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1200),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 0. HERO HEADER BANNER (Standardized Navigation)
+                    _buildHeroBanner(
+                      isDark,
+                      textColor,
+                      subTextColor,
+                      primaryColor,
+                      borderColor,
+                      statsProvider,
+                    ),
+                    const SizedBox(height: 22),
+
+                    if (isLoading)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 80),
+                        child: Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(16),
+                                decoration: BoxDecoration(
+                                  color: primaryColor.withOpacity(0.08),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: CircularProgressIndicator(
+                                  color: primaryColor,
+                                  strokeWidth: 3,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              Text(
+                                'Memuat data performa kantin...',
+                                style: TextStyle(
+                                  fontFamily: 'PlusJakartaSans',
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: subTextColor,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       )
-                    ],
-                  ),
-                )
-              : SingleChildScrollView(
-                  physics: const ClampingScrollPhysics(),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // --- Banner Ringkasan ---
-                      _buildWelcomeBanner(
-                          isDark, primaryColor, accentColor, totalOmzet),
-                      const SizedBox(height: 24),
+                    else ...[
+                      // 1. PERIOD SELECTOR (Pill Switcher)
+                      _buildPeriodSelector(
+                            statsProvider,
+                            primaryColor,
+                            cardColor,
+                            borderColor,
+                            textColor,
+                            subTextColor,
+                            isDark,
+                          ),
+                          const SizedBox(height: 22),
 
-                      // --- Segmented Control Periode ---
-                      _buildPeriodSelector(statsProvider, primaryColor,
-                          cardColor, borderColor, textColor),
-                      const SizedBox(height: 20),
+                          // 3. 4-METRIC KPI GRID
+                          _buildMetricGrid(
+                            totalOmzet,
+                            totalSukses,
+                            totalPendingGagal,
+                            rataRata,
+                            cardColor,
+                            borderColor,
+                            textColor,
+                            subTextColor,
+                            primaryColor,
+                            isDark,
+                          ),
+                          const SizedBox(height: 24),
 
-                      // --- Metrik Grid ---
-                      _buildMetricGrid(
-                        totalOmzet,
-                        totalSukses,
-                        totalPendingGagal,
-                        rataRataTransaksi,
-                        cardColor,
-                        borderColor,
-                        textColor,
-                        subTextColor,
-                        shadowColor,
-                        primaryColor,
-                        accentColor,
-                      ),
-                      const SizedBox(height: 24),
+                          // 4. INTERACTIVE REVENUE CHART
+                          _buildChartSection(
+                            statsProvider,
+                            chartPoints,
+                            cardColor,
+                            borderColor,
+                            textColor,
+                            subTextColor,
+                            primaryColor,
+                            accentColor,
+                            isDark,
+                          ),
+                          const SizedBox(height: 24),
 
-                      // --- Grafik Kustom Periodik ---
-                      _buildCustomChartSection(
-                        statsProvider,
-                        chartPoints,
-                        cardColor,
-                        borderColor,
-                        textColor,
-                        subTextColor,
-                        primaryColor,
-                        accentColor,
-                        isDark,
-                      ),
-                      const SizedBox(height: 24),
+                          // 5. DUAL INSIGHT SECTION: Top Menu & Payment Breakdown
+                          _buildDualInsightSection(
+                            topProducts,
+                            paymentStats,
+                            cardColor,
+                            borderColor,
+                            textColor,
+                            subTextColor,
+                            primaryColor,
+                            accentColor,
+                            isDark,
+                          ),
+                          const SizedBox(height: 24),
 
-                      // --- Daftar Token Riwayat ---
-                      _buildHistorySection(
-                        statsProvider,
-                        displayedTokens,
-                        cardColor,
-                        borderColor,
-                        textColor,
-                        subTextColor,
-                        primaryColor,
-                      ),
+                          // 6. HISTORICAL TOKEN TRANSACTIONS WITH TABS
+                          _buildHistorySection(
+                            statsProvider,
+                            displayedTokens,
+                            cardColor,
+                            borderColor,
+                            textColor,
+                            subTextColor,
+                            primaryColor,
+                            isDark,
+                          ),
+                          const SizedBox(height: 32),
+                        ],
                     ],
                   ),
                 ),
+              ),
+            ),
+          ),
         ),
-      ),
-    );
+      );
   }
 
-  // --- WIDGET BUILDERS ---
-
-  /// Banner Sambutan Ringkasan
-  Widget _buildWelcomeBanner(
-      bool isDark, Color primaryColor, Color accentColor, int totalOmzet) {
+  // =========================================================================
+  // 0. HERO BANNER (Standardized Navigation & Header)
+  // =========================================================================
+  Widget _buildHeroBanner(
+    bool isDark,
+    Color textColor,
+    Color subTextColor,
+    Color primaryColor,
+    Color borderColor,
+    StatistikaProvider statsProvider,
+  ) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(28),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: isDark
-              ? [const Color(0xFF141416), const Color(0xFF1A1A1E)]
-              : [primaryColor, const Color(0xFF007A73)],
+              ? [const Color(0xFF0B2522), const Color(0xFF003835)]
+              : [const Color(0xFFE0F2F1), const Color(0xFFB2DFDB)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: isDark
+              ? const Color(0xFF005F5A).withOpacity(0.3)
+              : const Color(0xFF80CBC4).withOpacity(0.4),
+          width: 1.5,
+        ),
         boxShadow: [
           BoxShadow(
-            color: primaryColor.withOpacity(isDark ? 0.1 : 0.2),
-            blurRadius: 15,
-            offset: const Offset(0, 8),
+            color: const Color(0xFF005F5A).withOpacity(isDark ? 0.15 : 0.05),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
-      child: Stack(
-        children: [
-          Positioned(
-            right: -20,
-            bottom: -20,
-            child: Icon(
-              Icons.trending_up_rounded,
-              size: 140,
-              color: Colors.white.withOpacity(0.06),
-            ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isMobile = constraints.maxWidth < 650;
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.12),
-                  borderRadius: BorderRadius.circular(30),
+              // Tombol Kembali Ke Dashboard (Sama persis dengan di Pesanan)
+              IconButton(
+                style: IconButton.styleFrom(
+                  backgroundColor: isDark
+                      ? Colors.white.withOpacity(0.05)
+                      : Colors.white.withOpacity(0.6),
+                  padding: const EdgeInsets.all(12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(
+                      color: isDark
+                          ? Colors.white.withOpacity(0.1)
+                          : const Color(0xFF80CBC4).withOpacity(0.3),
+                    ),
+                  ),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+                icon: Icon(
+                  Icons.arrow_back_ios_new_rounded,
+                  color: isDark ? Colors.white : const Color(0xFF005F5A),
+                  size: 18,
+                ),
+                tooltip: 'Kembali ke Beranda',
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+              const SizedBox(width: 20),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.bolt, color: Color(0xFFFFF3E0), size: 14),
-                    const SizedBox(width: 4),
+                    Container(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: (isDark
+                                ? const Color(0xFF7DD6CE)
+                                : const Color(0xFF005F5A))
+                            .withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(100),
+                      ),
+                      child: Text(
+                        'FOOD BYTE • ANALYTICS & INSIGHTS',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: isDark
+                              ? const Color(0xFF7DD6CE)
+                              : const Color(0xFF005F5A),
+                          letterSpacing: 1.2,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     Text(
-                      'Live Performance',
+                      'Statistika & Performa',
                       style: TextStyle(
                         fontFamily: 'PlusJakartaSans',
-                        color: Colors.white.withOpacity(0.95),
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.5,
+                        fontSize: isMobile ? 26 : 34,
+                        fontWeight: FontWeight.w900,
+                        color: isDark ? Colors.white : const Color(0xFF0A2B27),
+                        letterSpacing: -1,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Analisis omzet, menu terlaris, dan tren penjualan kantin Anda secara langsung.',
+                      style: TextStyle(
+                        fontFamily: 'PlusJakartaSans',
+                        fontSize: isMobile ? 13 : 14.5,
+                        color: isDark
+                            ? Colors.white.withOpacity(0.7)
+                            : const Color(0xFF2C5E5A),
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
-              Divider(color: Colors.white.withOpacity(0.15), height: 1),
-              const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Total Pendapatan Bersih',
-                          style: TextStyle(
-                            fontFamily: 'PlusJakartaSans',
-                            fontSize: 11,
-                            color: Colors.white.withOpacity(0.7),
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            _formatCurrency(totalOmzet),
-                            style: const TextStyle(
-                              fontFamily: 'PlusJakartaSans',
-                              fontSize: 22,
-                              fontWeight: FontWeight.w900,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ],
+              if (!isMobile) ...[
+                const SizedBox(width: 24),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(isDark ? 0.05 : 0.45),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: Colors.white.withOpacity(0.2),
+                      width: 1.5,
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: const Icon(
-                      Icons.account_balance_wallet_rounded,
-                      color: Colors.white,
-                      size: 20,
-                    ),
-                  )
-                ],
-              ),
+                  child: Icon(
+                    Icons.insights_rounded,
+                    size: 46,
+                    color:
+                        isDark ? const Color(0xFF7DD6CE) : const Color(0xFF005F5A),
+                  ),
+                ),
+              ],
             ],
-          ),
-        ],
+          );
+        },
       ),
-    ).animate().fadeIn(duration: 400.ms).slideY(begin: 0.15);
+    );
   }
 
-  /// Segmented Control Filter Periode (Mendukung kalender kustom)
+  // =========================================================================
+  // 1. PERIOD SELECTOR
+  // =========================================================================
   Widget _buildPeriodSelector(
     StatistikaProvider statsProvider,
     Color primaryColor,
     Color cardColor,
     Color borderColor,
     Color textColor,
+    Color subTextColor,
+    bool isDark,
   ) {
-    final dateRangeStr = statsProvider.filterPeriod == 'minggu'
-        ? '7 Hari Terakhir'
-        : statsProvider.filterPeriod == 'bulan'
-            ? 'Bulan Ini (Month to Date)'
-            : statsProvider.filterPeriod == 'tahun'
-                ? 'Tahun Ini (Year to Date)'
+    final currentPeriod = statsProvider.filterPeriod;
+    final now = DateTime.now();
+    const months = [
+      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+    ];
+    final monthName = months[now.month - 1];
+    final dateRangeStr = currentPeriod == 'minggu'
+        ? '7 Hari Terakhir (Senin s/d Hari ini)'
+        : currentPeriod == 'bulan'
+            ? 'Bulan Ini ($monthName ${now.year})'
+            : currentPeriod == 'tahun'
+                ? 'Tahun Berjalan (${now.year})'
                 : statsProvider.startDate != null &&
                         statsProvider.endDate != null
                     ? '${DateFormat('dd MMM yyyy').format(statsProvider.startDate!)} s/d ${DateFormat('dd MMM yyyy').format(statsProvider.endDate!)}'
-                    : 'Pilih rentang tanggal';
+                    : 'Rentang Kustom';
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Rentang Waktu Laporan',
-          style: TextStyle(
-            fontFamily: 'PlusJakartaSans',
-            fontSize: 13.5,
-            fontWeight: FontWeight.w800,
-            color: textColor,
-          ),
-        ),
-        const SizedBox(height: 12),
-        // List Pill Horizontal (Bagus & Tidak Sempit)
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          physics: const ClampingScrollPhysics(),
-          child: Row(
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              _buildFilterPill(
-                  statsProvider,
-                  'minggu',
-                  'Mingguan',
-                  Icons.calendar_view_week_rounded,
-                  primaryColor,
-                  cardColor,
-                  borderColor,
-                  textColor),
-              const SizedBox(width: 8),
-              _buildFilterPill(
-                  statsProvider,
-                  'bulan',
-                  'Bulanan',
-                  Icons.calendar_view_month_rounded,
-                  primaryColor,
-                  cardColor,
-                  borderColor,
-                  textColor),
-              const SizedBox(width: 8),
-              _buildFilterPill(
-                  statsProvider,
-                  'tahun',
-                  'Tahunan',
-                  Icons.calendar_today_rounded,
-                  primaryColor,
-                  cardColor,
-                  borderColor,
-                  textColor),
-              const SizedBox(width: 8),
-              _buildCalendarPickerPill(statsProvider, primaryColor, cardColor,
-                  borderColor, textColor),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        // Banner info aktif premium
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          decoration: BoxDecoration(
-            color: primaryColor.withOpacity(0.06),
-            borderRadius: BorderRadius.circular(16),
-            border:
-                Border.all(color: primaryColor.withOpacity(0.12), width: 1.2),
-          ),
-          child: Row(
-            children: [
-              Icon(Icons.date_range_rounded, color: primaryColor, size: 18),
-              const SizedBox(width: 10),
-              Text(
-                'Periode Terfilter:',
-                style: TextStyle(
-                  fontFamily: 'PlusJakartaSans',
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: textColor.withOpacity(0.7),
-                ),
+              Row(
+                children: [
+                  Icon(Icons.tune_rounded, color: primaryColor, size: 18),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Pilih Rentang Waktu',
+                    style: TextStyle(
+                      fontFamily: 'PlusJakartaSans',
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: textColor,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 6),
-              Expanded(
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: primaryColor.withOpacity(0.07),
+                  borderRadius: BorderRadius.circular(10),
+                ),
                 child: Text(
                   dateRangeStr,
                   style: TextStyle(
                     fontFamily: 'PlusJakartaSans',
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w900,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
                     color: primaryColor,
                   ),
                 ),
               ),
             ],
           ),
-        ),
-      ],
-    ).animate().fadeIn(duration: 350.ms).slideY(begin: 0.08);
+          const SizedBox(height: 14),
+
+          // Horizontal Filter Chips
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const ClampingScrollPhysics(),
+            child: Row(
+              children: [
+                _buildFilterButton(
+                  statsProvider,
+                  'minggu',
+                  '7 Hari Terakhir',
+                  Icons.view_week_rounded,
+                  primaryColor,
+                  cardColor,
+                  borderColor,
+                  textColor,
+                ),
+                const SizedBox(width: 8),
+                _buildFilterButton(
+                  statsProvider,
+                  'bulan',
+                  'Bulan Ini',
+                  Icons.calendar_view_month_rounded,
+                  primaryColor,
+                  cardColor,
+                  borderColor,
+                  textColor,
+                ),
+                const SizedBox(width: 8),
+                _buildFilterButton(
+                  statsProvider,
+                  'tahun',
+                  'Tahun Ini',
+                  Icons.calendar_today_rounded,
+                  primaryColor,
+                  cardColor,
+                  borderColor,
+                  textColor,
+                ),
+                const SizedBox(width: 8),
+                _buildCustomCalendarButton(
+                  statsProvider,
+                  primaryColor,
+                  cardColor,
+                  borderColor,
+                  textColor,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
-  Widget _buildFilterPill(
+  Widget _buildFilterButton(
     StatistikaProvider statsProvider,
     String key,
     String label,
@@ -447,23 +507,21 @@ class _StatistikaScreenState extends State<StatistikaScreen> {
       color: Colors.transparent,
       child: InkWell(
         onTap: () => statsProvider.setPeriod(key),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
           decoration: BoxDecoration(
             color: isSelected ? primaryColor : cardColor,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: isSelected
-                  ? Colors.transparent
-                  : borderColor.withOpacity(0.8),
+              color: isSelected ? primaryColor : borderColor,
               width: 1.2,
             ),
             boxShadow: isSelected
                 ? [
                     BoxShadow(
-                      color: primaryColor.withOpacity(0.2),
+                      color: primaryColor.withOpacity(0.25),
                       blurRadius: 8,
                       offset: const Offset(0, 3),
                     )
@@ -475,17 +533,17 @@ class _StatistikaScreenState extends State<StatistikaScreen> {
             children: [
               Icon(
                 icon,
-                size: 16,
-                color: isSelected ? Colors.white : textColor.withOpacity(0.6),
+                size: 15,
+                color: isSelected ? Colors.white : textColor.withOpacity(0.65),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 7),
               Text(
                 label,
                 style: TextStyle(
                   fontFamily: 'PlusJakartaSans',
                   fontSize: 12.5,
                   fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                  color: isSelected ? Colors.white : textColor.withOpacity(0.7),
+                  color: isSelected ? Colors.white : textColor.withOpacity(0.8),
                 ),
               ),
             ],
@@ -495,7 +553,7 @@ class _StatistikaScreenState extends State<StatistikaScreen> {
     );
   }
 
-  Widget _buildCalendarPickerPill(
+  Widget _buildCustomCalendarButton(
     StatistikaProvider statsProvider,
     Color primaryColor,
     Color cardColor,
@@ -505,99 +563,87 @@ class _StatistikaScreenState extends State<StatistikaScreen> {
     final bool isSelected = statsProvider.filterPeriod == 'kustom';
     return Material(
       color: Colors.transparent,
-      child: Tooltip(
-        message: 'Pilih Rentang Tanggal Kustom',
-        child: InkWell(
-          onTap: () async {
-            final DateTimeRange? picked = await showDateRangePicker(
-              context: context,
-              firstDate: DateTime(2020),
-              lastDate: DateTime.now().add(const Duration(days: 365)),
-              initialDateRange: statsProvider.startDate != null &&
-                      statsProvider.endDate != null
-                  ? DateTimeRange(
-                      start: statsProvider.startDate!,
-                      end: statsProvider.endDate!)
-                  : DateTimeRange(
-                      start: DateTime.now().subtract(const Duration(days: 7)),
-                      end: DateTime.now(),
-                    ),
-              builder: (context, child) {
-                return Theme(
-                  data: Theme.of(context).copyWith(
-                    colorScheme: ColorScheme.light(
-                      primary: primaryColor,
-                      onPrimary: Colors.white,
-                      surface: cardColor,
-                      onSurface: textColor,
-                    ),
+      child: InkWell(
+        onTap: () async {
+          final DateTimeRange? picked = await showDateRangePicker(
+            context: context,
+            firstDate: DateTime(2023),
+            lastDate: DateTime.now().add(const Duration(days: 365)),
+            initialDateRange: statsProvider.startDate != null &&
+                    statsProvider.endDate != null
+                ? DateTimeRange(
+                    start: statsProvider.startDate!, end: statsProvider.endDate!)
+                : DateTimeRange(
+                    start: DateTime.now().subtract(const Duration(days: 7)),
+                    end: DateTime.now(),
                   ),
-                  child: child!,
-                );
-              },
-            );
-            if (picked != null) {
-              statsProvider.setCustomRange(picked.start, picked.end);
-            }
-          },
-          borderRadius: BorderRadius.circular(12),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            decoration: BoxDecoration(
-              gradient: isSelected
-                  ? LinearGradient(
-                      colors: [primaryColor, const Color(0xFF007A73)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
+            builder: (context, child) {
+              return Theme(
+                data: Theme.of(context).copyWith(
+                  colorScheme: ColorScheme.light(
+                    primary: primaryColor,
+                    onPrimary: Colors.white,
+                    surface: cardColor,
+                    onSurface: textColor,
+                  ),
+                ),
+                child: child!,
+              );
+            },
+          );
+          if (picked != null) {
+            statsProvider.setCustomRange(picked.start, picked.end);
+          }
+        },
+        borderRadius: BorderRadius.circular(14),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+          decoration: BoxDecoration(
+            color: isSelected ? primaryColor : cardColor,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isSelected ? primaryColor : borderColor,
+              width: 1.2,
+            ),
+            boxShadow: isSelected
+                ? [
+                    BoxShadow(
+                      color: primaryColor.withOpacity(0.25),
+                      blurRadius: 8,
+                      offset: const Offset(0, 3),
                     )
-                  : null,
-              color: isSelected ? null : cardColor,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: isSelected
-                    ? Colors.transparent
-                    : borderColor.withOpacity(0.8),
-                width: 1.2,
+                  ]
+                : [],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.date_range_rounded,
+                size: 15,
+                color: isSelected ? Colors.white : primaryColor,
               ),
-              boxShadow: isSelected
-                  ? [
-                      BoxShadow(
-                        color: primaryColor.withOpacity(0.2),
-                        blurRadius: 8,
-                        offset: const Offset(0, 3),
-                      )
-                    ]
-                  : [],
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.date_range_rounded,
-                  size: 16,
-                  color: isSelected ? Colors.white : primaryColor,
+              const SizedBox(width: 7),
+              Text(
+                'Pilih Tanggal',
+                style: TextStyle(
+                  fontFamily: 'PlusJakartaSans',
+                  fontSize: 12.5,
+                  fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                  color: isSelected ? Colors.white : textColor.withOpacity(0.8),
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  'Pilih Tanggal',
-                  style: TextStyle(
-                    fontFamily: 'PlusJakartaSans',
-                    fontSize: 12.5,
-                    fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                    color:
-                        isSelected ? Colors.white : textColor.withOpacity(0.7),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
 
-  /// Metric Cards Grid
+  // =========================================================================
+  // 3. 4-METRIC KPI GRID
+  // =========================================================================
   Widget _buildMetricGrid(
     int totalOmzet,
     int totalSukses,
@@ -607,229 +653,177 @@ class _StatistikaScreenState extends State<StatistikaScreen> {
     Color borderColor,
     Color textColor,
     Color subTextColor,
-    Color shadowColor,
     Color primaryColor,
-    Color accentColor,
+    bool isDark,
   ) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isMobile = constraints.maxWidth < 600;
-        final columns = isMobile ? 2 : 4;
+        final isMobile = constraints.maxWidth < 620;
+        final int columns = isMobile ? 2 : 4;
+        final double spacing = 12;
         final double itemWidth =
-            (constraints.maxWidth - (12 * (columns - 1))) / columns;
+            (constraints.maxWidth - (spacing * (columns - 1))) / columns;
 
         return Wrap(
-          spacing: 12,
-          runSpacing: 12,
+          spacing: spacing,
+          runSpacing: spacing,
           children: [
-            HoverMetricCard(
+            _buildMetricCard(
               title: 'Total Omzet',
               value: _formatCurrency(totalOmzet),
-              icon: Icons.monetization_on_rounded,
-              iconColor: primaryColor,
-              iconBg: primaryColor.withOpacity(0.08),
+              icon: Icons.payments_rounded,
+              iconColor: const Color(0xFF10B981),
+              iconBg: const Color(0xFF10B981).withOpacity(0.12),
+              badgeLabel: 'Terbayar',
+              badgeColor: const Color(0xFF10B981),
               cardColor: cardColor,
               borderColor: borderColor,
               textColor: textColor,
               subTextColor: subTextColor,
-              shadowColor: shadowColor,
               width: itemWidth,
-              trendLabel: '+12.4%',
-              isPositiveTrend: true,
             ),
-            HoverMetricCard(
+            _buildMetricCard(
               title: 'Pesanan Sukses',
-              value: '$totalSukses',
-              icon: Icons.check_circle_rounded,
-              iconColor: const Color(0xFF2E7D32),
-              iconBg: const Color(0xFFE8F5E9),
+              value: '$totalSukses Pesanan',
+              icon: Icons.task_alt_rounded,
+              iconColor: const Color(0xFF0284C7),
+              iconBg: const Color(0xFF0284C7).withOpacity(0.12),
+              badgeLabel: 'Selesai',
+              badgeColor: const Color(0xFF0284C7),
               cardColor: cardColor,
               borderColor: borderColor,
               textColor: textColor,
               subTextColor: subTextColor,
-              shadowColor: shadowColor,
               width: itemWidth,
-              trendLabel: 'Selesai',
-              isPositiveTrend: true,
             ),
-            HoverMetricCard(
+            _buildMetricCard(
               title: 'Pending / Gagal',
-              value: '$totalPendingGagal',
-              icon: Icons.pending_actions_rounded,
-              iconColor: const Color(0xFFE65100),
-              iconBg: const Color(0xFFFFF3E0),
+              value: '$totalPendingGagal Pesanan',
+              icon: Icons.hourglass_top_rounded,
+              iconColor: const Color(0xFFF59E0B),
+              iconBg: const Color(0xFFF59E0B).withOpacity(0.12),
+              badgeLabel: totalPendingGagal > 0 ? 'Perlu Cek' : 'Bersih',
+              badgeColor: const Color(0xFFF59E0B),
               cardColor: cardColor,
               borderColor: borderColor,
               textColor: textColor,
               subTextColor: subTextColor,
-              shadowColor: shadowColor,
               width: itemWidth,
-              trendLabel: 'Perhatian',
-              isPositiveTrend: false,
             ),
-            HoverMetricCard(
-              title: 'Rata-rata Transaksi',
+            _buildMetricCard(
+              title: 'Rata-Rata Order',
               value: _formatCurrency(rataRata),
-              icon: Icons.analytics_rounded,
-              iconColor: const Color(0xFF0071E3),
-              iconBg: const Color(0xFFE3F2FD),
+              icon: Icons.pie_chart_outline_rounded,
+              iconColor: const Color(0xFF8B5CF6),
+              iconBg: const Color(0xFF8B5CF6).withOpacity(0.12),
+              badgeLabel: 'AOV',
+              badgeColor: const Color(0xFF8B5CF6),
               cardColor: cardColor,
               borderColor: borderColor,
               textColor: textColor,
               subTextColor: subTextColor,
-              shadowColor: shadowColor,
               width: itemWidth,
-              trendLabel: 'Stabil',
-              isPositiveTrend: true,
             ),
           ],
         );
       },
     );
   }
-}
 
-class HoverMetricCard extends StatefulWidget {
-  final String title;
-  final String value;
-  final IconData icon;
-  final Color iconColor;
-  final Color iconBg;
-  final Color cardColor;
-  final Color borderColor;
-  final Color textColor;
-  final Color subTextColor;
-  final Color shadowColor;
-  final double width;
-  final String trendLabel;
-  final bool isPositiveTrend;
-
-  const HoverMetricCard({
-    required this.title,
-    required this.value,
-    required this.icon,
-    required this.iconColor,
-    required this.iconBg,
-    required this.cardColor,
-    required this.borderColor,
-    required this.textColor,
-    required this.subTextColor,
-    required this.shadowColor,
-    required this.width,
-    required this.trendLabel,
-    required this.isPositiveTrend,
-    super.key,
-  });
-
-  @override
-  State<HoverMetricCard> createState() => _HoverMetricCardState();
-}
-
-class _HoverMetricCardState extends State<HoverMetricCard> {
-  bool _isHovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
-      child: AnimatedScale(
-        scale: _isHovered ? 1.04 : 1.0,
-        duration: const Duration(milliseconds: 200),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          width: widget.width,
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: widget.cardColor,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: _isHovered
-                  ? widget.iconColor.withOpacity(0.5)
-                  : widget.borderColor.withOpacity(0.7),
-              width: _isHovered ? 1.5 : 1.0,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: _isHovered
-                    ? widget.iconColor.withOpacity(0.12)
-                    : widget.shadowColor,
-                blurRadius: _isHovered ? 16 : 12,
-                offset: _isHovered ? const Offset(0, 6) : const Offset(0, 4),
-              ),
-            ],
+  Widget _buildMetricCard({
+    required String title,
+    required String value,
+    required IconData icon,
+    required Color iconColor,
+    required Color iconBg,
+    required String badgeLabel,
+    required Color badgeColor,
+    required Color cardColor,
+    required Color borderColor,
+    required Color textColor,
+    required Color subTextColor,
+    required double width,
+  }) {
+    return Container(
+      width: width,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: borderColor),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.02),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: widget.iconBg,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(widget.icon, color: widget.iconColor, size: 18),
-                  ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: widget.isPositiveTrend
-                          ? const Color(0xFFE8F5E9)
-                          : const Color(0xFFFFF3E0),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      widget.trendLabel,
-                      style: TextStyle(
-                        fontFamily: 'PlusJakartaSans',
-                        fontSize: 8.5,
-                        fontWeight: FontWeight.w800,
-                        color: widget.isPositiveTrend
-                            ? const Color(0xFF2E7D32)
-                            : const Color(0xFFE65100),
-                      ),
-                    ),
-                  )
-                ],
-              ),
-              const SizedBox(height: 16),
-              Text(
-                widget.title,
-                style: TextStyle(
-                  fontFamily: 'PlusJakartaSans',
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: widget.subTextColor,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                widget.value,
-                style: TextStyle(
-                  fontFamily: 'PlusJakartaSans',
-                  fontSize: 16,
-                  fontWeight: FontWeight.w900,
-                  color: widget.textColor,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ),
-        ),
+        ],
       ),
-    ).animate().fadeIn(duration: 400.ms).slideY(begin: 0.1);
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: iconColor, size: 20),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: badgeColor.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  badgeLabel,
+                  style: TextStyle(
+                    fontFamily: 'PlusJakartaSans',
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: badgeColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Text(
+            title,
+            style: TextStyle(
+              fontFamily: 'PlusJakartaSans',
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: subTextColor,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: TextStyle(
+              fontFamily: 'PlusJakartaSans',
+              fontSize: 17,
+              fontWeight: FontWeight.w900,
+              color: textColor,
+              letterSpacing: -0.2,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
   }
-}
 
-extension _StatistikaScreenStateExtension on _StatistikaScreenState {
-  /// Custom Interactive Bar Chart Section
-  Widget _buildCustomChartSection(
+  // =========================================================================
+  // 4. INTERACTIVE REVENUE CHART
+  // =========================================================================
+  Widget _buildChartSection(
     StatistikaProvider statsProvider,
     List<ChartDataPoint> data,
     Color cardColor,
@@ -841,44 +835,57 @@ extension _StatistikaScreenStateExtension on _StatistikaScreenState {
     bool isDark,
   ) {
     double maxVal = 10000;
+    ChartDataPoint? peakPoint;
     for (var d in data) {
       if (d.value > maxVal) {
         maxVal = d.value;
       }
+      if (peakPoint == null || d.value > peakPoint.value) {
+        peakPoint = d;
+      }
     }
-    maxVal = maxVal * 1.15; // Beri margin atas 15%
+    maxVal = maxVal * 1.2; // Headroom 20%
 
-    final int? activeHoverIndex = statsProvider.hoveredBarIndex;
+    final int? hoveredIndex = statsProvider.hoveredBarIndex;
 
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
         color: cardColor,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: borderColor.withOpacity(0.7)),
+        border: Border.all(color: borderColor),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Header Chart
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Tren Omzet Terbayar',
-                      style: TextStyle(
-                        fontFamily: 'PlusJakartaSans',
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: textColor,
-                      ),
+                    Row(
+                      children: [
+                        Icon(Icons.bar_chart_rounded,
+                            color: primaryColor, size: 20),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Tren Omzet Terbayar',
+                          style: TextStyle(
+                            fontFamily: 'PlusJakartaSans',
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: textColor,
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Visualisasi tren pendapatan periode ini',
+                      'Ketuk atau arahkan kursor ke batang diagram untuk rincian harian',
                       style: TextStyle(
                         fontFamily: 'PlusJakartaSans',
                         fontSize: 11.5,
@@ -888,102 +895,109 @@ extension _StatistikaScreenStateExtension on _StatistikaScreenState {
                   ],
                 ),
               ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: primaryColor.withOpacity(0.08),
-                  borderRadius: BorderRadius.circular(30),
-                  border: Border.all(color: primaryColor.withOpacity(0.15)),
-                ),
-                child: Text(
-                  statsProvider.filterPeriod == 'minggu'
-                      ? '7 Hari Terakhir'
-                      : statsProvider.filterPeriod == 'bulan'
-                          ? 'Minggu Ini'
-                          : '12 Bulan',
-                  style: TextStyle(
-                    fontFamily: 'PlusJakartaSans',
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    color: primaryColor,
+              if (peakPoint != null && peakPoint.value > 0)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF10B981).withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                        color: const Color(0xFF10B981).withOpacity(0.25)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.arrow_upward_rounded,
+                          color: Color(0xFF10B981), size: 14),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Puncak: ${_formatCompact(peakPoint.value)} (${peakPoint.label})',
+                        style: const TextStyle(
+                          fontFamily: 'PlusJakartaSans',
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF059669),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              )
             ],
           ),
-          const SizedBox(height: 36),
-          // Area Utama Grafik
+          const SizedBox(height: 28),
+
+          // Area Batang & Garis Grafik
           SizedBox(
-            height: 200,
+            height: 220,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                // Label Sumbu Y
-                Column(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(_formatCompactCurrency(maxVal),
-                        style: TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w600,
-                            color: subTextColor)),
-                    Text(_formatCompactCurrency(maxVal * 0.67),
-                        style: TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w600,
-                            color: subTextColor)),
-                    Text(_formatCompactCurrency(maxVal * 0.33),
-                        style: TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w600,
-                            color: subTextColor)),
-                    Text('Rp0',
-                        style: TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w600,
-                            color: subTextColor)),
-                  ],
+                // Sumbu Y
+                SizedBox(
+                  width: 58,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(_formatCompact(maxVal),
+                          style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w600,
+                              color: subTextColor)),
+                      Text(_formatCompact(maxVal * 0.75),
+                          style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w600,
+                              color: subTextColor)),
+                      Text(_formatCompact(maxVal * 0.5),
+                          style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w600,
+                              color: subTextColor)),
+                      Text(_formatCompact(maxVal * 0.25),
+                          style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w600,
+                              color: subTextColor)),
+                      Text('Rp0',
+                          style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w600,
+                              color: subTextColor)),
+                    ],
+                  ),
                 ),
-                const SizedBox(width: 12),
-                // Garis Axis Vertikal
-                Container(
-                    width: 1,
-                    height: double.infinity,
-                    color: borderColor.withOpacity(0.5)),
-                const SizedBox(width: 8),
+                const SizedBox(width: 10),
+                // Garis Pemisah Sumbu Y
+                Container(width: 1.2, color: borderColor),
+                const SizedBox(width: 10),
+
                 // Area Batang Grafik
                 Expanded(
                   child: Stack(
                     children: [
-                      // Grid lines horisontal di latar belakang
+                      // Grid Lines Horizontal
                       Column(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Divider(
-                              color:
-                                  borderColor.withOpacity(isDark ? 0.05 : 0.3),
-                              height: 1),
-                          Divider(
-                              color:
-                                  borderColor.withOpacity(isDark ? 0.05 : 0.3),
-                              height: 1),
-                          Divider(
-                              color:
-                                  borderColor.withOpacity(isDark ? 0.05 : 0.3),
-                              height: 1),
+                          Divider(color: borderColor.withOpacity(0.4), height: 1),
+                          Divider(color: borderColor.withOpacity(0.4), height: 1),
+                          Divider(color: borderColor.withOpacity(0.4), height: 1),
+                          Divider(color: borderColor.withOpacity(0.4), height: 1),
                           const SizedBox(height: 1),
                         ],
                       ),
-                      // Batang grafik
+
+                      // Bar Columns
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceAround,
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: List.generate(data.length, (index) {
                           final point = data[index];
-                          final double barHeightFactor = point.value / maxVal;
-                          final bool isHovered = activeHoverIndex == index;
+                          final double heightFactor = (point.value / maxVal)
+                              .clamp(point.value > 0 ? 0.05 : 0.015, 1.0);
+                          final bool isHovered = hoveredIndex == index;
 
                           return Expanded(
                             child: GestureDetector(
@@ -1001,13 +1015,12 @@ extension _StatistikaScreenStateExtension on _StatistikaScreenState {
                                       child: Align(
                                         alignment: Alignment.bottomCenter,
                                         child: FractionallySizedBox(
-                                          heightFactor:
-                                              barHeightFactor.clamp(0.04, 1.0),
+                                          heightFactor: heightFactor,
                                           child: AnimatedContainer(
                                             duration: const Duration(
-                                                milliseconds: 250),
+                                                milliseconds: 200),
                                             margin: const EdgeInsets.symmetric(
-                                                horizontal: 5),
+                                                horizontal: 4),
                                             decoration: BoxDecoration(
                                               gradient: LinearGradient(
                                                 colors: isHovered
@@ -1015,11 +1028,18 @@ extension _StatistikaScreenStateExtension on _StatistikaScreenState {
                                                         accentColor,
                                                         primaryColor
                                                       ]
-                                                    : [
-                                                        primaryColor,
-                                                        primaryColor
-                                                            .withOpacity(0.75)
-                                                      ],
+                                                    : point.value > 0
+                                                        ? [
+                                                            primaryColor,
+                                                            primaryColor
+                                                                .withOpacity(
+                                                                    0.75)
+                                                          ]
+                                                        : [
+                                                            borderColor,
+                                                            borderColor
+                                                                .withOpacity(0.5)
+                                                          ],
                                                 begin: Alignment.topCenter,
                                                 end: Alignment.bottomCenter,
                                               ),
@@ -1030,10 +1050,10 @@ extension _StatistikaScreenStateExtension on _StatistikaScreenState {
                                                   ? [
                                                       BoxShadow(
                                                         color: primaryColor
-                                                            .withOpacity(0.35),
-                                                        blurRadius: 10,
-                                                        offset:
-                                                            const Offset(0, -3),
+                                                            .withOpacity(0.4),
+                                                        blurRadius: 12,
+                                                        offset: const Offset(
+                                                            0, -3),
                                                       )
                                                     ]
                                                   : [],
@@ -1055,72 +1075,96 @@ extension _StatistikaScreenStateExtension on _StatistikaScreenState {
               ],
             ),
           ),
-          // Garis Axis Horisontal
+
+          // Sumbu X Baseline
           Padding(
-            padding: const EdgeInsets.only(left: 36.0),
-            child: Container(height: 1, color: borderColor.withOpacity(0.5)),
+            padding: const EdgeInsets.only(left: 68.0),
+            child: Container(height: 1.2, color: borderColor),
           ),
           const SizedBox(height: 8),
+
           // Label Sumbu X
           Padding(
-            padding: const EdgeInsets.only(left: 38.0),
+            padding: const EdgeInsets.only(left: 68.0),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: data.map((point) {
+              children: data.map((pt) {
                 return Expanded(
                   child: Text(
-                    point.label,
+                    pt.label,
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontFamily: 'PlusJakartaSans',
                       fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      color: subTextColor.withOpacity(0.85),
+                      fontWeight: FontWeight.w700,
+                      color: subTextColor,
                     ),
                   ),
                 );
               }).toList(),
             ),
           ),
-          const SizedBox(height: 20),
-          // Tooltip Nilai yang Aktif Disorot
+          const SizedBox(height: 16),
+
+          // Floating Detail Card saat Bar Disorot
           AnimatedSize(
             duration: const Duration(milliseconds: 200),
-            child: activeHoverIndex != null
+            child: hoveredIndex != null
                 ? Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.all(14),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                     decoration: BoxDecoration(
-                      color: primaryColor.withOpacity(0.06),
+                      color: primaryColor.withOpacity(0.08),
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: primaryColor.withOpacity(0.2)),
+                      border: Border.all(
+                          color: primaryColor.withOpacity(0.25), width: 1.2),
                     ),
                     child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: primaryColor.withOpacity(0.12),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(Icons.info_outline_rounded,
-                              color: primaryColor, size: 16),
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: primaryColor.withOpacity(0.15),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(Icons.touch_app_rounded,
+                                  color: primaryColor, size: 16),
+                            ),
+                            const SizedBox(width: 10),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  data[hoveredIndex].labelFull,
+                                  style: TextStyle(
+                                    fontFamily: 'PlusJakartaSans',
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: subTextColor,
+                                  ),
+                                ),
+                                Text(
+                                  '${data[hoveredIndex].orderCount} Pesanan Terbayar',
+                                  style: TextStyle(
+                                    fontFamily: 'PlusJakartaSans',
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: textColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 10),
                         Text(
-                          '${data[activeHoverIndex].labelFull}: ',
+                          _formatCurrency(data[hoveredIndex].value.toInt()),
                           style: TextStyle(
                             fontFamily: 'PlusJakartaSans',
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: subTextColor,
-                          ),
-                        ),
-                        Text(
-                          _formatCurrency(data[activeHoverIndex].value.toInt()),
-                          style: TextStyle(
-                            fontFamily: 'PlusJakartaSans',
-                            fontSize: 14,
+                            fontSize: 17,
                             fontWeight: FontWeight.w900,
                             color: primaryColor,
                           ),
@@ -1132,10 +1176,494 @@ extension _StatistikaScreenStateExtension on _StatistikaScreenState {
           ),
         ],
       ),
-    ).animate().fadeIn(duration: 450.ms, delay: 100.ms).slideY(begin: 0.1);
+    );
   }
 
-  /// List Section Riwayat Token Historis
+  // =========================================================================
+  // 5. DUAL INSIGHT SECTION: Top Menu & Payment Methods
+  // =========================================================================
+  Widget _buildDualInsightSection(
+    List<Map<String, dynamic>> topProducts,
+    Map<String, dynamic> paymentStats,
+    Color cardColor,
+    Color borderColor,
+    Color textColor,
+    Color subTextColor,
+    Color primaryColor,
+    Color accentColor,
+    bool isDark,
+  ) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isMobile = constraints.maxWidth < 750;
+
+        if (isMobile) {
+          return Column(
+            children: [
+              _buildTopProductsCard(topProducts, cardColor, borderColor,
+                  textColor, subTextColor, primaryColor, accentColor),
+              const SizedBox(height: 18),
+              _buildPaymentMethodCard(paymentStats, cardColor, borderColor,
+                  textColor, subTextColor, primaryColor, accentColor),
+            ],
+          );
+        }
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              flex: 5,
+              child: _buildTopProductsCard(topProducts, cardColor, borderColor,
+                  textColor, subTextColor, primaryColor, accentColor),
+            ),
+            const SizedBox(width: 18),
+            Expanded(
+              flex: 4,
+              child: _buildPaymentMethodCard(paymentStats, cardColor,
+                  borderColor, textColor, subTextColor, primaryColor, accentColor),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildTopProductsCard(
+    List<Map<String, dynamic>> topProducts,
+    Color cardColor,
+    Color borderColor,
+    Color textColor,
+    Color subTextColor,
+    Color primaryColor,
+    Color accentColor,
+  ) {
+    int maxQty = 1;
+    for (var p in topProducts) {
+      final qty = p['qty'] as int? ?? 1;
+      if (qty > maxQty) maxQty = qty;
+    }
+
+    final rankColors = [
+      const Color(0xFFF59E0B), // Emas
+      const Color(0xFF94A3B8), // Perak
+      const Color(0xFFD97706), // Perunggu
+      primaryColor,
+      primaryColor,
+    ];
+
+    return Container(
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF59E0B).withOpacity(0.12),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.emoji_events_rounded,
+                        color: Color(0xFFF59E0B), size: 18),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    'Top 5 Menu Terlaris',
+                    style: TextStyle(
+                      fontFamily: 'PlusJakartaSans',
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w800,
+                      color: textColor,
+                    ),
+                  ),
+                ],
+              ),
+              Text(
+                'Volume Terjual',
+                style: TextStyle(
+                  fontFamily: 'PlusJakartaSans',
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: subTextColor,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+
+          if (topProducts.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 30),
+              child: Center(
+                child: Column(
+                  children: [
+                    Icon(Icons.inventory_2_outlined,
+                        size: 40, color: subTextColor.withOpacity(0.4)),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Belum ada data penjualan menu di periode ini',
+                      style: TextStyle(
+                        fontFamily: 'PlusJakartaSans',
+                        fontSize: 12,
+                        color: subTextColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: topProducts.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 14),
+              itemBuilder: (context, index) {
+                final item = topProducts[index];
+                final name = (item['name'] ?? 'Menu').toString();
+                final qty = (item['qty'] as num?)?.toInt() ??
+                    int.tryParse(item['qty']?.toString() ?? '') ?? 0;
+                final revenue = (item['revenue'] as num?)?.toInt() ??
+                    int.tryParse(item['revenue']?.toString() ?? '') ?? 0;
+                final double progress = (qty / maxQty).clamp(0.05, 1.0);
+                final color = rankColors[index % rankColors.length];
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        // Rank Badge
+                        Container(
+                          width: 22,
+                          height: 22,
+                          decoration: BoxDecoration(
+                            color: color.withOpacity(0.15),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Center(
+                            child: Text(
+                              '${index + 1}',
+                              style: TextStyle(
+                                fontFamily: 'PlusJakartaSans',
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                                color: color,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        // Product Name
+                        Expanded(
+                          child: Text(
+                            name,
+                            style: TextStyle(
+                              fontFamily: 'PlusJakartaSans',
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: textColor,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        // Qty & Revenue
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              '$qty Porsi',
+                              style: TextStyle(
+                                fontFamily: 'PlusJakartaSans',
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                                color: textColor,
+                              ),
+                            ),
+                            Text(
+                              _formatCurrency(revenue),
+                              style: TextStyle(
+                                fontFamily: 'PlusJakartaSans',
+                                fontSize: 10.5,
+                                color: subTextColor,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    // Progress Bar
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: progress,
+                        minHeight: 6,
+                        backgroundColor: color.withOpacity(0.08),
+                        valueColor: AlwaysStoppedAnimation<Color>(color),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPaymentMethodCard(
+    Map<String, dynamic> paymentStats,
+    Color cardColor,
+    Color borderColor,
+    Color textColor,
+    Color subTextColor,
+    Color primaryColor,
+    Color accentColor,
+  ) {
+    final int cash = (paymentStats['cashAmount'] as num?)?.toInt() ?? 0;
+    final int qris = (paymentStats['qrisAmount'] as num?)?.toInt() ?? 0;
+    final int total = (paymentStats['totalAmount'] as num?)?.toInt() ?? 0;
+    final int cashCount = (paymentStats['cashCount'] as num?)?.toInt() ?? 0;
+    final int qrisCount = (paymentStats['qrisCount'] as num?)?.toInt() ?? 0;
+
+    final double cashPercent = total > 0 ? (cash / total) : 0.0;
+    final double qrisPercent = total > 0 ? (qris / total) : 0.0;
+    final int flexCash = (cashPercent * 100).round().clamp(1, 100);
+    final int flexQris = (qrisPercent * 100).round().clamp(1, 100);
+
+    return Container(
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0284C7).withOpacity(0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.account_balance_wallet_rounded,
+                    color: Color(0xFF0284C7), size: 18),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                'Metode Pembayaran',
+                style: TextStyle(
+                  fontFamily: 'PlusJakartaSans',
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w800,
+                  color: textColor,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+
+          // Stacked Multi-Color Progress Bar
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: SizedBox(
+              height: 12,
+              child: Row(
+                children: [
+                  if (cashPercent > 0)
+                    Expanded(
+                      flex: flexCash,
+                      child: Container(color: const Color(0xFF10B981)),
+                    ),
+                  if (qrisPercent > 0)
+                    Expanded(
+                      flex: flexQris,
+                      child: Container(color: const Color(0xFF0284C7)),
+                    ),
+                  if (total == 0)
+                    Expanded(
+                      child: Container(color: borderColor),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // Detail Cash Card
+          _buildPaymentRow(
+            title: 'Tunai (Cash)',
+            amount: _formatCurrency(cash),
+            count: '$cashCount Transaksi',
+            percent: '${(cashPercent * 100).toStringAsFixed(1)}%',
+            color: const Color(0xFF10B981),
+            icon: Icons.money_rounded,
+            borderColor: borderColor,
+            textColor: textColor,
+            subTextColor: subTextColor,
+          ),
+          const SizedBox(height: 12),
+
+          // Detail QRIS / Digital Card
+          _buildPaymentRow(
+            title: 'QRIS & Digital',
+            amount: _formatCurrency(qris),
+            count: '$qrisCount Transaksi',
+            percent: '${(qrisPercent * 100).toStringAsFixed(1)}%',
+            color: const Color(0xFF0284C7),
+            icon: Icons.qr_code_rounded,
+            borderColor: borderColor,
+            textColor: textColor,
+            subTextColor: subTextColor,
+          ),
+          const SizedBox(height: 16),
+
+          // Highlight Insight
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: (qrisPercent >= cashPercent
+                      ? const Color(0xFF0284C7)
+                      : const Color(0xFF10B981))
+                  .withOpacity(0.08),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.insights_rounded,
+                  color: qrisPercent >= cashPercent
+                      ? const Color(0xFF0284C7)
+                      : const Color(0xFF10B981),
+                  size: 16,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    total == 0
+                        ? 'Belum ada transaksi di periode ini'
+                        : qrisPercent >= cashPercent
+                            ? 'Pembayaran QRIS/Digital mendominasi ${(qrisPercent * 100).toStringAsFixed(0)}% omzet'
+                            : 'Pembayaran Tunai mendominasi ${(cashPercent * 100).toStringAsFixed(0)}% omzet',
+                    style: TextStyle(
+                      fontFamily: 'PlusJakartaSans',
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: qrisPercent >= cashPercent
+                          ? const Color(0xFF0369A1)
+                          : const Color(0xFF047857),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPaymentRow({
+    required String title,
+    required String amount,
+    required String count,
+    required String percent,
+    required Color color,
+    required IconData icon,
+    required Color borderColor,
+    required Color textColor,
+    required Color subTextColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.05),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withOpacity(0.2)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(7),
+            decoration: BoxDecoration(
+              color: color.withOpacity(0.15),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, color: color, size: 16),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontFamily: 'PlusJakartaSans',
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: textColor,
+                  ),
+                ),
+                Text(
+                  count,
+                  style: TextStyle(
+                    fontFamily: 'PlusJakartaSans',
+                    fontSize: 10.5,
+                    color: subTextColor,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                amount,
+                style: TextStyle(
+                  fontFamily: 'PlusJakartaSans',
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: textColor,
+                ),
+              ),
+              Text(
+                percent,
+                style: TextStyle(
+                  fontFamily: 'PlusJakartaSans',
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.bold,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // =========================================================================
+  // 6. HISTORICAL TOKEN TRANSACTIONS WITH STATUS CHIPS
+  // =========================================================================
   Widget _buildHistorySection(
     StatistikaProvider statsProvider,
     List<Map<String, dynamic>> tokens,
@@ -1144,35 +1672,61 @@ extension _StatistikaScreenStateExtension on _StatistikaScreenState {
     Color textColor,
     Color subTextColor,
     Color primaryColor,
+    bool isDark,
   ) {
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
         color: cardColor,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: borderColor.withOpacity(0.7)),
+        border: Border.all(color: borderColor),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Daftar Riwayat Token Historis',
-            style: TextStyle(
-              fontFamily: 'PlusJakartaSans',
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: textColor,
-            ),
+          // Header Section
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Riwayat Transaksi Pelanggan',
+                    style: TextStyle(
+                      fontFamily: 'PlusJakartaSans',
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: textColor,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Total ${tokens.length} transaksi pada filter aktif',
+                    style: TextStyle(
+                      fontFamily: 'PlusJakartaSans',
+                      fontSize: 11.5,
+                      color: subTextColor,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
-          const SizedBox(height: 14),
-          // Kotak Pencarian Riwayat
+          const SizedBox(height: 16),
+
+          // Search Field
           TextField(
             controller: _searchController,
             onChanged: (val) => statsProvider.setSearchQuery(val),
+            style: TextStyle(fontSize: 13.5, color: textColor),
             decoration: InputDecoration(
-              hintText: 'Cari token, nama, atau produk...',
-              hintStyle:
-                  TextStyle(fontSize: 13, color: subTextColor.withOpacity(0.5)),
+              hintText: 'Cari nomor token, nama pelanggan, atau nama menu...',
+              hintStyle: TextStyle(
+                fontFamily: 'PlusJakartaSans',
+                fontSize: 13,
+                color: subTextColor.withOpacity(0.6),
+              ),
               prefixIcon: Icon(Icons.search_rounded,
                   size: 20, color: subTextColor.withOpacity(0.7)),
               suffixIcon: statsProvider.searchQuery.isNotEmpty
@@ -1187,40 +1741,84 @@ extension _StatistikaScreenStateExtension on _StatistikaScreenState {
               contentPadding:
                   const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
               border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide(color: borderColor.withOpacity(0.6)),
+                borderRadius: BorderRadius.circular(16),
+                borderSide: BorderSide(color: borderColor),
               ),
               enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide(color: borderColor.withOpacity(0.6)),
+                borderRadius: BorderRadius.circular(16),
+                borderSide: BorderSide(color: borderColor),
               ),
               focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(16),
                 borderSide: BorderSide(color: primaryColor, width: 1.5),
               ),
-              fillColor: isDarkMode(context)
-                  ? const Color(0xFF1A1A1E)
-                  : const Color(0xFFF5F5F5),
+              fillColor: isDark
+                  ? Colors.white.withOpacity(0.04)
+                  : const Color(0xFFF8FAFC),
               filled: true,
             ),
           ),
+          const SizedBox(height: 14),
+
+          // Filter Status Chips (Semua, Terbayar, Pending, Gagal)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const ClampingScrollPhysics(),
+            child: Row(
+              children: [
+                _buildStatusChip(statsProvider, 'semua', 'Semua Status',
+                    primaryColor, cardColor, borderColor, textColor),
+                const SizedBox(width: 8),
+                _buildStatusChip(statsProvider, 'paid', 'Terbayar',
+                    const Color(0xFF10B981), cardColor, borderColor, textColor),
+                const SizedBox(width: 8),
+                _buildStatusChip(statsProvider, 'pending', 'Pending',
+                    const Color(0xFFF59E0B), cardColor, borderColor, textColor),
+                const SizedBox(width: 8),
+                _buildStatusChip(statsProvider, 'failed', 'Gagal / Batal',
+                    const Color(0xFFEF4444), cardColor, borderColor, textColor),
+              ],
+            ),
+          ),
           const SizedBox(height: 20),
-          // List Token
+
+          // Transaction List or Empty State
           if (tokens.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 40.0),
               child: Center(
                 child: Column(
                   children: [
-                    Icon(Icons.search_off_rounded,
-                        size: 48, color: subTextColor.withOpacity(0.3)),
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.white.withOpacity(0.05)
+                            : const Color(0xFFF1F5F9),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(Icons.receipt_long_rounded,
+                          size: 40, color: subTextColor.withOpacity(0.4)),
+                    ),
                     const SizedBox(height: 12),
                     Text(
-                      'Tidak ada riwayat token terfilter.',
+                      'Tidak ada riwayat transaksi yang cocok.',
                       style: TextStyle(
-                          color: subTextColor,
-                          fontFamily: 'PlusJakartaSans',
-                          fontSize: 13),
+                        color: textColor,
+                        fontFamily: 'PlusJakartaSans',
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Coba ubah kata kunci pencarian atau sesuaikan filter status di atas.',
+                      style: TextStyle(
+                        color: subTextColor,
+                        fontFamily: 'PlusJakartaSans',
+                        fontSize: 11.5,
+                      ),
+                      textAlign: TextAlign.center,
                     ),
                   ],
                 ),
@@ -1231,52 +1829,54 @@ extension _StatistikaScreenStateExtension on _StatistikaScreenState {
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: tokens.length,
-              separatorBuilder: (context, index) =>
-                  Divider(color: borderColor.withOpacity(0.5), height: 24),
+              separatorBuilder: (_, __) =>
+                  Divider(color: borderColor.withOpacity(0.6), height: 22),
               itemBuilder: (context, index) {
                 final token = tokens[index];
-                final code =
-                    token['no_transaksi'] ?? token['transaction_number'] ?? '-';
-                final customerName = token['customer_name'] ?? '-';
+                final code = (token['token'] ??
+                        token['no_transaksi'] ??
+                        token['transaction_number'] ??
+                        '-')
+                    .toString();
+                final customerName = (token['customer_name'] ?? 'Pelanggan').toString();
                 final nominal = statsProvider.getTransactionRevenueForUser(
                     token, widget.userId);
                 final dateRaw = token['created_at']?.toString() ?? '';
                 final parsedDate = DateTime.tryParse(dateRaw)?.toLocal();
                 final String dateStr = parsedDate != null
                     ? DateFormat('dd MMM yyyy, HH:mm').format(parsedDate)
-                    : 'Waktu tidak diketahui';
+                    : '-';
 
-                // Status Badge
-                final String statusStr = (token['status'] ??
-                        token['order_status'] ??
-                        token['status_text'] ??
-                        '')
-                    .toString()
-                    .toLowerCase();
-                Color statusBgColor;
-                Color statusTextColor;
-                String statusLabel;
+                // Item count for this kantin
+                final itemsList = token['items'] as List<dynamic>? ?? [];
+                int itemCount = 0;
+                for (var it in itemsList) {
+                  if (it['user_id']?.toString() == widget.userId.toString()) {
+                    itemCount +=
+                        int.tryParse(it['quantity']?.toString() ?? '1') ?? 1;
+                  }
+                }
 
-                if (statusStr == 'paid' ||
-                    statusStr == 'selesai' ||
-                    statusStr == 'completed' ||
-                    statusStr == 'success' ||
-                    statusStr == '2' ||
-                    token['status'] == 2) {
-                  statusBgColor = const Color(0xFFE8F5E9);
-                  statusTextColor = const Color(0xFF2E7D32);
-                  statusLabel = 'Terbayar';
-                } else if (statusStr == 'failed' ||
-                    statusStr == 'gagal' ||
-                    statusStr == '3' ||
-                    token['status'] == 3) {
-                  statusBgColor = const Color(0xFFFFEBEE);
-                  statusTextColor = const Color(0xFFC62828);
-                  statusLabel = 'Gagal';
+                // Status Badge Info
+                final bool isPaid = StatistikaProvider.isPaidToken(token);
+                final bool isFailed = StatistikaProvider.isFailedToken(token);
+
+                Color badgeBg;
+                Color badgeText;
+                String badgeLabel;
+
+                if (isPaid) {
+                  badgeBg = const Color(0xFF10B981).withOpacity(0.12);
+                  badgeText = const Color(0xFF059669);
+                  badgeLabel = 'Terbayar';
+                } else if (isFailed) {
+                  badgeBg = const Color(0xFFEF4444).withOpacity(0.12);
+                  badgeText = const Color(0xFFDC2626);
+                  badgeLabel = 'Gagal';
                 } else {
-                  statusBgColor = const Color(0xFFFFF3E0);
-                  statusTextColor = const Color(0xFFEF6C00);
-                  statusLabel = 'Pending';
+                  badgeBg = const Color(0xFFF59E0B).withOpacity(0.12);
+                  badgeText = const Color(0xFFD97706);
+                  badgeLabel = 'Pending';
                 }
 
                 return InkWell(
@@ -1285,124 +1885,222 @@ extension _StatistikaScreenStateExtension on _StatistikaScreenState {
                     if (!context.mounted) return;
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
-                        content: Text('Token $code disalin ke clipboard!'),
+                        content: Row(
+                          children: [
+                            const Icon(Icons.check_circle_rounded,
+                                color: Colors.white, size: 18),
+                            const SizedBox(width: 8),
+                            Text('Nomor Token $code disalin ke clipboard!'),
+                          ],
+                        ),
                         backgroundColor: primaryColor,
-                        duration: const Duration(seconds: 1),
+                        behavior: SnackBarBehavior.floating,
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12)),
+                        duration: const Duration(seconds: 2),
                       ),
                     );
                   },
-                  child: Row(
-                    children: [
-                      // Icon Tiket
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: primaryColor.withOpacity(0.08),
-                          borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(16),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 4.0, vertical: 4.0),
+                    child: Row(
+                      children: [
+                        // Icon Token Ticket
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: isPaid
+                                ? const Color(0xFF10B981).withOpacity(0.1)
+                                : isFailed
+                                    ? const Color(0xFFEF4444).withOpacity(0.1)
+                                    : const Color(0xFFF59E0B).withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Icon(
+                            isPaid
+                                ? Icons.receipt_long_rounded
+                                : Icons.receipt_outlined,
+                            color: isPaid
+                                ? const Color(0xFF059669)
+                                : isFailed
+                                    ? const Color(0xFFDC2626)
+                                    : const Color(0xFFD97706),
+                            size: 22,
+                          ),
                         ),
-                        child: Icon(Icons.confirmation_number_rounded,
-                            color: primaryColor, size: 22),
-                      ),
-                      const SizedBox(width: 14),
-                      // Detail Pelanggan & Produk
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                        const SizedBox(width: 14),
+
+                        // Detail Info
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Text(
+                                    code,
+                                    style: TextStyle(
+                                      fontFamily: 'PlusJakartaSans',
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 14,
+                                      color: textColor,
+                                      letterSpacing: 0.3,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Icon(Icons.copy_rounded,
+                                      size: 13,
+                                      color: subTextColor.withOpacity(0.6)),
+                                ],
+                              ),
+                              const SizedBox(height: 3),
+                              Row(
+                                children: [
+                                  Text(
+                                    customerName,
+                                    style: TextStyle(
+                                      fontFamily: 'PlusJakartaSans',
+                                      fontSize: 12,
+                                      color: textColor.withOpacity(0.85),
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  if (itemCount > 0) ...[
+                                    Container(
+                                      margin: const EdgeInsets.symmetric(
+                                          horizontal: 6),
+                                      width: 3,
+                                      height: 3,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: subTextColor.withOpacity(0.5),
+                                      ),
+                                    ),
+                                    Text(
+                                      '$itemCount Menu',
+                                      style: TextStyle(
+                                        fontFamily: 'PlusJakartaSans',
+                                        fontSize: 11,
+                                        color: subTextColor,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                dateStr,
+                                style: TextStyle(
+                                  fontFamily: 'PlusJakartaSans',
+                                  fontSize: 10.5,
+                                  color: subTextColor.withOpacity(0.7),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        // Nominal & Status
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Text(
-                              code,
+                              _formatCurrency(nominal.toInt()),
                               style: TextStyle(
                                 fontFamily: 'PlusJakartaSans',
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                                color: textColor,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 14.5,
+                                color: isPaid ? textColor : subTextColor,
                               ),
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              customerName,
-                              style: TextStyle(
-                                fontFamily: 'PlusJakartaSans',
-                                fontSize: 11.5,
-                                color: subTextColor,
-                                fontWeight: FontWeight.w600,
+                            const SizedBox(height: 5),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: badgeBg,
+                                borderRadius: BorderRadius.circular(8),
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              dateStr,
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: subTextColor.withOpacity(0.7),
+                              child: Text(
+                                badgeLabel,
+                                style: TextStyle(
+                                  fontFamily: 'PlusJakartaSans',
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  color: badgeText,
+                                ),
                               ),
                             ),
                           ],
                         ),
-                      ),
-                      // Nominal & Status Badge
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            _formatCurrency((nominal as num).toInt()),
-                            style: TextStyle(
-                              fontFamily: 'PlusJakartaSans',
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14,
-                              color: textColor,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: statusBgColor,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              statusLabel,
-                              style: TextStyle(
-                                fontFamily: 'PlusJakartaSans',
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.bold,
-                                color: statusTextColor,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 );
               },
             ),
         ],
       ),
-    ).animate().fadeIn(duration: 450.ms, delay: 200.ms).slideY(begin: 0.1);
+    );
   }
 
-  // --- LOGIC HELPER ---
-
-  bool isDarkMode(BuildContext context) {
-    return context.read<DashboardKantinProvider>().isDarkMode;
-  }
-
-  String _formatCurrency(int val) {
-    final format =
-        NumberFormat.currency(locale: 'id_ID', symbol: 'Rp', decimalDigits: 0);
-    return format.format(val);
-  }
-
-  String _formatCompactCurrency(double val) {
-    if (val >= 1000000) {
-      return 'Rp${(val / 1000000).toStringAsFixed(1)}jt';
-    } else if (val >= 1000) {
-      return 'Rp${(val / 1000).toStringAsFixed(0)}rb';
-    }
-    return 'Rp${val.toStringAsFixed(0)}';
+  Widget _buildStatusChip(
+    StatistikaProvider statsProvider,
+    String key,
+    String label,
+    Color activeColor,
+    Color cardColor,
+    Color borderColor,
+    Color textColor,
+  ) {
+    final bool isSelected = statsProvider.statusFilter == key;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => statsProvider.setStatusFilter(key),
+        borderRadius: BorderRadius.circular(12),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          decoration: BoxDecoration(
+            color: isSelected ? activeColor.withOpacity(0.15) : cardColor,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: isSelected ? activeColor : borderColor,
+              width: 1.2,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (isSelected) ...[
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: activeColor,
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  fontFamily: 'PlusJakartaSans',
+                  fontSize: 12,
+                  fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                  color: isSelected ? activeColor : textColor.withOpacity(0.75),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
