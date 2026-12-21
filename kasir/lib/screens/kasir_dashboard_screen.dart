@@ -5195,7 +5195,203 @@ extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
 
   Widget _buildHoldingAccountCard(ReconciliationSummary rec, bool isDesktop) {
     final bool isXendit = rec.gatewayMode.startsWith('xendit');
-    final Color badgeColor = isXendit ? const Color(0xFF0284C7) : const Color(0xFF005F5A);
+    final Color statusColor = isXendit ? const Color(0xFF059669) : _primary;
+    final String statusLabel = rec.gatewayMode == 'xendit_sandbox'
+        ? 'Xendit Sandbox Aktif'
+        : rec.gatewayMode == 'xendit_live'
+            ? 'Xendit Live Aktif'
+            : 'Mode Simulator';
+
+    Widget buildStatTile({
+      required String label,
+      required String value,
+      required IconData icon,
+      required bool highlight,
+    }) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          color: highlight ? _primary.withOpacity(0.05) : _surfLow,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: highlight
+                ? _primary.withOpacity(0.18)
+                : _outlineVar.withOpacity(0.35),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  icon,
+                  size: 14,
+                  color: highlight ? _primary : _onSurfVar,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontFamily: 'PlusJakartaSans',
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: highlight ? _primary : _onSurfVar,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                style: TextStyle(
+                  fontFamily: 'PlusJakartaSans',
+                  fontSize: 18,
+                  fontWeight: FontWeight.w900,
+                  color: highlight ? _primary : _onSurf,
+                  letterSpacing: -0.3,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final Widget infoSection = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: _primary.withOpacity(0.10),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(
+                Icons.account_balance_rounded,
+                color: _primary,
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        'Akun Penampung Dana Kasir Pusat',
+                        style: TextStyle(
+                          fontFamily: 'PlusJakartaSans',
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                          color: _onSurf,
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 3.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: statusColor.withOpacity(0.10),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: statusColor.withOpacity(0.25),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 6,
+                              height: 6,
+                              decoration: BoxDecoration(
+                                color: statusColor,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              statusLabel,
+                              style: TextStyle(
+                                fontFamily: 'PlusJakartaSans',
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: statusColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    rec.holdingAccountName,
+                    style: TextStyle(
+                      fontFamily: 'PlusJakartaSans',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: _onSurfVar,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Text(
+          'Pembayaran QRIS & tunai pelanggan masuk ke penampung pusat ini terlebih dahulu sebelum dicairkan ke rekening masing-masing stan kantin.',
+          style: TextStyle(
+            fontFamily: 'PlusJakartaSans',
+            fontSize: 11.5,
+            color: _onSurfVar,
+            height: 1.4,
+          ),
+        ),
+      ],
+    );
+
+    final Widget metricsSection = Row(
+      children: [
+        Expanded(
+          child: buildStatTile(
+            label: 'Dana Mengendap (Belum Cair)',
+            value: _rp(rec.holdingBalance),
+            icon: Icons.savings_outlined,
+            highlight: false,
+          ),
+        ),
+        if (rec.xenditBalance != null) ...[
+          const SizedBox(width: 12),
+          Expanded(
+            child: buildStatTile(
+              label: 'Saldo Xendit Balance (Live)',
+              value: _rp(rec.xenditBalance!),
+              icon: Icons.account_balance_wallet_outlined,
+              highlight: true,
+            ),
+          ),
+        ],
+      ],
+    );
 
     return Container(
       width: double.infinity,
@@ -5203,165 +5399,32 @@ extension _KasirDashboardPagesExtension on _KasirDashboardViewState {
       decoration: BoxDecoration(
         color: _card,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: badgeColor.withOpacity(0.28), width: 1.2),
+        border: Border.all(color: _outlineVar.withOpacity(0.6), width: 1.0),
         boxShadow: [
           BoxShadow(
-            color: badgeColor.withOpacity(0.05),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
+            color: Colors.black.withOpacity(0.02),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
           ),
         ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: badgeColor.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(Icons.account_balance_rounded, color: badgeColor, size: 22),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          'Akun Penampung Dana Kasir Pusat',
-                          style: TextStyle(
-                            fontFamily: 'PlusJakartaSans',
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w800,
-                            color: _onSurf,
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: badgeColor.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            rec.gatewayMode == 'xendit_sandbox'
-                                ? 'XENDIT SANDBOX AKTIF'
-                                : rec.gatewayMode == 'xendit_live'
-                                    ? 'XENDIT LIVE'
-                                    : 'MODE SIMULATOR',
-                            style: TextStyle(
-                              fontFamily: 'PlusJakartaSans',
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                              color: badgeColor,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      rec.holdingAccountName,
-                      style: TextStyle(
-                        fontFamily: 'PlusJakartaSans',
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: _onSurfVar,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  color: _surfLow,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Dana Mengendap (Belum Cair + Komisi)',
-                      style: TextStyle(
-                        fontFamily: 'PlusJakartaSans',
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: _onSurfVar,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _rp(rec.holdingBalance),
-                      style: TextStyle(
-                        fontFamily: 'PlusJakartaSans',
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
-                        color: _onSurf,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (rec.xenditBalance != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: badgeColor.withOpacity(0.08),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Saldo Xendit Balance (API Live)',
-                        style: TextStyle(
-                          fontFamily: 'PlusJakartaSans',
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: badgeColor,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        _rp(rec.xenditBalance!),
-                        style: TextStyle(
-                          fontFamily: 'PlusJakartaSans',
-                          fontSize: 16,
-                          fontWeight: FontWeight.w900,
-                          color: badgeColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'Seluruh pembayaran QRIS & tunai pelanggan masuk ke penampung pusat ini terlebih dahulu sebelum dicairkan ke rekening masing-masing stan kantin.',
-            style: TextStyle(
-              fontFamily: 'PlusJakartaSans',
-              fontSize: 11.5,
-              color: _onSurfVar,
+      child: isDesktop
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(flex: 6, child: infoSection),
+                const SizedBox(width: 24),
+                Expanded(flex: 5, child: metricsSection),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                infoSection,
+                const SizedBox(height: 14),
+                metricsSection,
+              ],
             ),
-          ),
-        ],
-      ),
     );
   }
 
